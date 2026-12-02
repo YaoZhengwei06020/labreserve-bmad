@@ -1,0 +1,76 @@
+# LabReserve · 实验室共享设备预约管理系统
+
+《软件工程管理》（2026 秋）课程项目，采用 **BMAD-Method v6.12.1** 完整工程方法，面向高校单个实验室的共享仪器预约场景（实验室成员与设备管理员）。
+
+> **当前仓库阶段**：Day 1 仓库初始化基线（尚未进入业务代码开发；Phase 1–3 规划产物与 12 条 Story 将随真实 BMAD 工作流逐步提交）。
+
+---
+
+## 1. 快速启动与测试
+
+环境要求：**Python 3.11+**（推荐 3.12 / 3.13，零外部数据库依赖，使用内置 SQLite WAL 模式）。
+
+```powershell
+# 1. 创建并激活虚拟环境
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2. 安装精简依赖
+pip install -r requirements.txt
+
+# 3. 运行自动化测试
+pytest
+
+# 4. 启动本地开发服务（当前基线提供 /health 探活端点，业务页面随 Sprint 1-2 合入）
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+浏览器访问 `http://127.0.0.1:8000/health` 验证进程正常响应。
+
+### 安装课程 BMAD-Method（v6.12.1）
+
+环境要求：Node.js 20.12+（`npx` 可用）。各组员可自选 AI 宿主工具（如 `codex`、`cursor`、`claude-code` 等）：
+
+```powershell
+.\scripts\setup_bmad.ps1 -Tool codex -UserName <你的姓名拼音>
+```
+
+---
+
+## 2. 核心产物索引
+
+| 产物 | 路径 | 当前状态 |
+| --- | --- | --- |
+| 团队协作与 9 天计划 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | 已定稿 |
+| Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 待 Phase 1–3 生成 |
+| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | 待 Phase 3 初始化 |
+| 人机决策日志（目标 ≥15 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 0 / 15（随评审累加） |
+| 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
+| BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
+| Word 版作业说明（BMAD 交互过程 + 最终文件结构） | `README.docx` | 待 12/11 终稿汇总 |
+
+---
+
+## 3. 团队分工与交叉评审
+
+| 成员 | 负责 Epic | 负责 Stories | 交叉 Code-Review 人 | 专项任务 |
+| --- | --- | --- | --- | --- |
+| 姚政伟（组长） | Epic 2：设备管理 | US-04 / US-05 / US-06 | 郑焰 | 建仓、Phase 1–3 牵头、集成、`README.docx` |
+| 郑焰 | Epic 1：认证与权限 | US-01 / US-02 / US-03 | 姚政伟 | `NFR-03` 认证与越权安全测试 |
+| 刘昊文 | Epic 3：日程与核心并发预约 | US-07 / US-08 / US-09 | 罗永煌 | `NFR-01` 20 线程并发压测 |
+| 罗永煌 | Epic 4：取消、维护与治理 | US-10 / US-11 / US-12 | 刘昊文 | `seed_demo`、`NFR-02` 性能基准、**实验 A 主持** |
+
+---
+
+## 4. AI 使用声明
+
+本项目遵循课程规范，公开、如实声明各阶段使用的 AI 辅助工具与模型版本，并在 `docs/evidence/bmad-sessions/` 保存脱敏后的关键会话与截图证据：
+
+| 成员 | 负责阶段 | AI 宿主工具 | 模型版本 | BMAD 版本 | 过程证据目录 |
+| --- | --- | --- | --- | --- | --- |
+| 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity / 待补充 | Gemini / 待补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+| 郑焰 | Epic 1（US-01~03） | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+| 刘昊文 | Epic 3（US-07~09） | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+| 罗永煌 | Epic 4（US-10~12）与实验 A | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+
+> 说明：所有 AI 生成内容均须经人类成员评审、测试与验证后方可合入 `main`；未发生的评审、测试或实验结果一律不提前预填。
