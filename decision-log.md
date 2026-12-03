@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **4 / 15** 条；其中**否决或实质修改 AI 建议** **4 / 5** 条。  
+> **当前进度**：正式记录 **8 / 15** 条；其中**否决或实质修改 AI 建议** **8 / 5** 条。  
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -58,3 +58,39 @@
 - **判断与依据**：**否决**。依据 `FR-06`、`FR-12`、`FR-13` 与高校实验室真实业务安全约束：成员往往提前准备生物样本或实验耗材，系统静默删除既有预约会引发严重实验事故。因此否决自动取消，改为：停用设备仅拒绝新预约并提示受影响的未来预约条数；新建维护与已有有效预约重叠时返回 `HTTP 409` 整体拒绝，必须先由管理员线下沟通并通过 `FR-13` 填写原因显式取消预约后再设维护。同时该边界使 `US-11` 与 `US-12` 职责解耦、复杂度对等，满足实验 A 可比前提。
 - **结果**：在 `_bmad-output/planning-artifacts/PRD.md` 固化 `BR-06`、`BR-07`、`BR-08`、`FR-06`、`FR-12`、`FR-13`。
 - **事后验证**：待 Sprint 2 `US-06`/`US-11`/`US-12` 集成测试及实验 A 对照验证。
+
+## D-005  2026-12-04  否决 React/Vue 前后端分离，采用 FastAPI + Jinja2 SSR 模块化单体
+
+- **参与者**：姚政伟（复核：郑焰，待群内确认）
+- **触发**：`bmad-architecture` 第 1 轮（确定系统整体架构与 `ADR-001`）
+- **智能体的建议**：AI 默认建议采用 `React + TypeScript` 前端配合 `FastAPI REST API` 前后端分离架构，理由是交互更现代、前后端职责清晰。
+- **判断与依据**：**否决**。依据 `ADR-001`、`NFR-02` 与 `product-brief.md` 约束 1–2（9 天工期、4 人团队、评审机 2 分钟一键复现），引入 Node 前端构建链、CORS 配置与接口联调会大幅增加偶然复杂度，且无助于本作业核心的并发一致性与敏捷过程考核；改用 `FastAPI + Jinja2 SSR` + 本地静态 CSS 可彻底消除前端构建与联调返工。
+- **结果**：定稿 `_bmad-output/planning-artifacts/architecture.md` 的 `ADR-001` 与 `_bmad-output/planning-artifacts/project-context.md` 的 `RULE-09`。
+- **事后验证**：待 Sprint 1–2 集成测试与 `NFR-02` 页面响应压测验证（预期 12 条 Story 零前后端联调返工且 P95 ≤ 300ms）。
+
+## D-006  2026-12-04  否决本机部署 PostgreSQL 17，改用 SQLite（WAL 模式）单文件数据库
+
+- **参与者**：姚政伟（复核：刘昊文，待群内确认）
+- **触发**：`bmad-architecture` 第 2 轮（数据库选型与 `ADR-002`）
+- **智能体的建议**：AI 建议继续使用 `PostgreSQL 17` 配合 `btree_gist` 排斥约束处理预约时段互斥，理由是服务端数据库自带排斥约束且贴近生产级并发方案。
+- **判断与依据**：**否决**。依据 `ADR-002`、`NFR-01`、`NFR-02` 与团队前期真实踩坑经历（前期尝试 PostgreSQL 17 在 Windows 中文路径初始化失败且需维护多份隔离运行包脚本，严重阻碍 3 位组员在各自电脑并行开发，且违反 `product-brief.md` 约束 2“管理员无专职数据库运维能力”）。在单实验室 20–50 人规模下，改用 Python 标准库内置的 `SQLite WAL + busy_timeout=5000 + BEGIN IMMEDIATE` 可实现零安装成本与可复现并发保护。
+- **结果**：定稿 `architecture.md` 的 `ADR-002` 与冻结 4 表 `app/schema.sql`，全员仅需 Python 环境即可运行全量测试。
+- **事后验证**：待基座并发测试与 Sprint 1 `US-09` / `NFR-01` 20 线程压测验证。
+
+## D-007  2026-12-04  否决仅用应用层 `threading.Lock`，强制采用数据库级 `BEGIN IMMEDIATE` 事务锁
+
+- **参与者**：姚政伟（复核：刘昊文，待群内确认）
+- **触发**：`bmad-architecture` 第 3 轮（细化 SQLite 并发保护机制与 `ADR-004`）
+- **智能体的建议**：AI 在切换至 SQLite 后建议采用 Python 进程内全局 `threading.Lock` 保护预约创建函数，理由是实现简单、能避免 SQLite 并发写冲突。
+- **判断与依据**：**否决**。依据 `FR-10`、`NFR-01` 与 `ADR-004`：① 进程内 `threading.Lock` 一旦在多进程/多 Worker 部署或独立连接并发写入时即完全失效；② 默认 SQLite `DEFERRED` 事务在并发“先查后插”升级写锁时会直接触发不可等待的 `database is locked` 异常。改由 `app/db.py` 统一封装 `write_transaction()` 显式执行 `BEGIN IMMEDIATE`（配合 `busy_timeout=5000ms`），同时对多线程和多进程强制串行化写事务，并辅以部分唯一索引兜底。
+- **结果**：写入 `architecture.md` 的 `ADR-004` 及 `project-context.md` 的 `RULE-01`、`RULE-03`。
+- **事后验证**：待基座事务并发测试及 `tests/test_nfr_concurrency.py` 20 线程压测验证。
+
+## D-008  2026-12-04  否决 JWT、`bcrypt` 扩展与异步审计队列，采用标准库安全原语与同事务审计
+
+- **参与者**：姚政伟（复核：郑焰、罗永煌，待群内确认）
+- **触发**：`bmad-architecture` 第 4 轮（认证会话与审计机制评审，`ADR-005`、`ADR-006`）
+- **智能体的建议**：AI 建议使用 `passlib[bcrypt]` 做密码哈希、`JWT` 存前端 `localStorage` 做认证，并用 FastAPI `BackgroundTasks` 或消息队列异步写入审计日志以降低接口耗时。
+- **判断与依据**：**否决**。依据 `FR-01`、`FR-02`、`NFR-03`、`BR-08` 与 `ADR-005`/`ADR-006`：① Windows + Python 3.13/3.15 下 `bcrypt`/`passlib` 易出现原生编译与版本兼容错误，改用标准库 `hashlib.scrypt` 零依赖且更稳健；② SSR 页面使用 `HttpOnly; SameSite=Lax` 签名 Cookie 并实时回查数据库角色可防 XSS 且使禁用账号立即生效；③ 审计日志必须与业务状态同事务提交/回滚，异步写入在异常回滚时会造成审计失真。
+- **结果**：定稿 `architecture.md` 的 `ADR-005`、`ADR-006` 与 `project-context.md` 的 `RULE-05`、`RULE-06`、`RULE-07`、`RULE-08`。
+- **事后验证**：待基座单测、Sprint 1 `US-01`/`US-02`（`NFR-03`）及事务回滚测试验证。
