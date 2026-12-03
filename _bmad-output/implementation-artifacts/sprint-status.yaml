@@ -1,0 +1,214 @@
+# LabReserve BMAD-Method v6.12.1 冲刺状态文件
+# 随真实开发、PR 与独立复核持续提交更新；严禁一次性从 backlog/ready-for-dev 跳至 done。
+generated: "12-04-2026 02:15"
+last_updated: "12-04-2026 02:15"
+project: LabReserve
+project_key: LabReserve
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts/stories
+
+team:
+  coordinator: 姚政伟
+  members:
+    - 姚政伟
+    - 郑焰
+    - 刘昊文
+    - 罗永煌
+
+sprints:
+  sprint-1:
+    goal: "认证权限 + 设备基础 + 核心预约与 20 线程并发防双订闭环"
+    points: 21
+    start_date: "2026-12-05"
+    end_date: "2026-12-07"
+    status: ready
+  sprint-2:
+    goal: "个人中心 + 设备启停 + 日程 + 我的预约取消 + 实验 A（维护与异常治理）+ 全量 NFR"
+    points: 17
+    start_date: "2026-12-08"
+    end_date: "2026-12-09"
+    status: planned
+
+# BMAD 原生 development_status（与下方 stories 元数据保持严格同步）
+development_status:
+  epic-1: backlog
+  1-1-login-and-logout: ready-for-dev
+  1-2-role-access: ready-for-dev
+  1-3-current-user: backlog
+  epic-1-retrospective: optional
+  epic-2: backlog
+  2-1-equipment-list-detail: ready-for-dev
+  2-2-equipment-create-edit: ready-for-dev
+  2-3-equipment-availability: backlog
+  epic-2-retrospective: optional
+  epic-3: backlog
+  3-1-equipment-schedule: backlog
+  3-2-create-reservation: ready-for-dev
+  3-3-concurrent-reservation: ready-for-dev
+  epic-3-retrospective: optional
+  epic-4: backlog
+  4-1-my-reservations-and-cancel: backlog
+  4-2-maintenance-slots: backlog
+  4-3-admin-bookings-and-audit: backlog
+  epic-4-retrospective: optional
+
+stories:
+  US-01:
+    bmad_key: 1-1-login-and-logout
+    title: 用户登录、退出与会话保持
+    epic: E-01
+    sprint: sprint-1
+    points: 2
+    owner: 郑焰
+    reviewer: 姚政伟
+    status: ready-for-dev
+    requirements: [FR-01, NFR-03]
+    card: _bmad-output/implementation-artifacts/stories/1-1-login-and-logout.md
+    acceptance_evidence: []
+  US-02:
+    bmad_key: 1-2-role-access
+    title: 服务端角色权限控制
+    epic: E-01
+    sprint: sprint-1
+    points: 3
+    owner: 郑焰
+    reviewer: 姚政伟
+    status: ready-for-dev
+    requirements: [FR-02, NFR-03]
+    card: _bmad-output/implementation-artifacts/stories/1-2-role-access.md
+    acceptance_evidence: []
+  US-03:
+    bmad_key: 1-3-current-user
+    title: 当前用户个人中心与账户信息
+    epic: E-01
+    sprint: sprint-2
+    points: 2
+    owner: 郑焰
+    reviewer: 姚政伟
+    status: backlog
+    requirements: [FR-03, NFR-03]
+    card: _bmad-output/implementation-artifacts/stories/1-3-current-user.md
+    acceptance_evidence: []
+  US-04:
+    bmad_key: 2-1-equipment-list-detail
+    title: 查看共享设备列表、筛选与设备详情
+    epic: E-02
+    sprint: sprint-1
+    points: 3
+    owner: 姚政伟
+    reviewer: 郑焰
+    status: ready-for-dev
+    requirements: [FR-04, NFR-02]
+    card: _bmad-output/implementation-artifacts/stories/2-1-equipment-list-detail.md
+    acceptance_evidence: []
+  US-05:
+    bmad_key: 2-2-equipment-create-edit
+    title: 管理员新增与编辑共享设备
+    epic: E-02
+    sprint: sprint-1
+    points: 3
+    owner: 姚政伟
+    reviewer: 郑焰
+    status: ready-for-dev
+    requirements: [FR-05]
+    card: _bmad-output/implementation-artifacts/stories/2-2-equipment-create-edit.md
+    acceptance_evidence: []
+  US-06:
+    bmad_key: 2-3-equipment-availability
+    title: 管理员启用与停用共享设备
+    epic: E-02
+    sprint: sprint-2
+    points: 3
+    owner: 姚政伟
+    reviewer: 郑焰
+    status: backlog
+    requirements: [FR-06]
+    card: _bmad-output/implementation-artifacts/stories/2-3-equipment-availability.md
+    acceptance_evidence: []
+  US-07:
+    bmad_key: 3-1-equipment-schedule
+    title: 查看单设备预约与维护日程表
+    epic: E-03
+    sprint: sprint-2
+    points: 3
+    owner: 刘昊文
+    reviewer: 罗永煌
+    status: backlog
+    requirements: [FR-07, NFR-02]
+    card: _bmad-output/implementation-artifacts/stories/3-1-equipment-schedule.md
+    acceptance_evidence: []
+  US-08:
+    bmad_key: 3-2-create-reservation
+    title: 提交合法时段预约与时间窗口校验
+    epic: E-03
+    sprint: sprint-1
+    points: 5
+    owner: 刘昊文
+    reviewer: 罗永煌
+    status: ready-for-dev
+    requirements: [FR-08, FR-09]
+    card: _bmad-output/implementation-artifacts/stories/3-2-create-reservation.md
+    acceptance_evidence: []
+  US-09:
+    bmad_key: 3-3-concurrent-reservation
+    title: 并发冲突检测与原子锁定保护
+    epic: E-03
+    sprint: sprint-1
+    points: 5
+    owner: 刘昊文
+    reviewer: 罗永煌
+    status: ready-for-dev
+    requirements: [FR-10, NFR-01]
+    card: _bmad-output/implementation-artifacts/stories/3-3-concurrent-reservation.md
+    acceptance_evidence: []
+  US-10:
+    bmad_key: 4-1-my-reservations-and-cancel
+    title: 查看“我的预约”与开始前自主取消
+    epic: E-04
+    sprint: sprint-2
+    points: 3
+    owner: 罗永煌
+    reviewer: 刘昊文
+    status: backlog
+    requirements: [FR-11]
+    card: _bmad-output/implementation-artifacts/stories/4-1-my-reservations-and-cancel.md
+    acceptance_evidence: []
+  US-11:
+    bmad_key: 4-2-maintenance-slots
+    title: 管理员设置与取消设备维护时段（实验 A：实验组 X）
+    epic: E-04
+    sprint: sprint-2
+    points: 3
+    owner: 罗永煌
+    reviewer: 刘昊文
+    status: backlog
+    requirements: [FR-12]
+    experiment_a_role: treatment_X
+    card: _bmad-output/implementation-artifacts/stories/4-2-maintenance-slots.md
+    acceptance_evidence: []
+  US-12:
+    bmad_key: 4-3-admin-bookings-and-audit
+    title: 管理员全量预约筛选、异常取消与审计查询（实验 A：对照组 Y）
+    epic: E-04
+    sprint: sprint-2
+    points: 3
+    owner: 罗永煌
+    reviewer: 刘昊文
+    status: backlog
+    requirements: [FR-13]
+    experiment_a_role: control_Y
+    card: _bmad-output/implementation-artifacts/stories/4-3-admin-bookings-and-audit.md
+    acceptance_evidence: []
+
+experiment_a:
+  status: prepared-not-started
+  operator: 罗永煌
+  reviewer: 刘昊文
+  treatment_story: US-11
+  control_story: US-12
+  planned_date: "2026-12-08"
+  evidence_dir: docs/evidence/experiment-a/
+
+action_items:
+  - "提醒 3 位队友将本地 git config user.name / user.email 配置为本人 GitHub 身份后再提交 Sprint 1 PR"
+  - "罗永煌在公共数据库基座合入后接入 scripts/seed_demo.py 并联调 NFR-02 真实数据集"
