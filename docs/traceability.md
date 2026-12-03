@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`PENDING_PHASE_3`（随 Phase 2 `PRD.md`、Phase 3 `architecture.md` / `epics.md` 及 Sprint 1–2 测试用例提交同步更新，确保抽查任意两条 FR 都能走通全链条）。
+> **当前状态**：`BASELINE_READY`（Phase 1–3 的 `PRD.md`、`architecture.md` 6 条 ADR、`epics.md` 及 12 张 Story 卡已定稿并对齐，公共核心基座已通过 `tests/test_db_foundation.py` 验证；各业务测试随 Sprint 1–2 PR 持续转绿）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 

@@ -2,7 +2,7 @@
 
 《软件工程管理》（2026 秋）课程项目，采用 **BMAD-Method v6.12.1** 完整工程方法，面向高校单个实验室的共享仪器预约场景（实验室成员与设备管理员）。
 
-> **当前仓库阶段**：已完成 Phase 1 产品简报与 Phase 2 PRD 需求定稿（含首批 4 条真实人机决策 `D-001`–`D-004`），即将进入 Phase 3 架构 ADR、Story 拆分与公共数据基座建设。
+> **当前仓库阶段**：已完成 Phase 1–3 全套 BMAD 规划产物、实施就绪门禁（`PASS`）、首批 8 条真实决策（`D-001`–`D-008`）及公共 SQLite WAL 核心基座；Sprint 1（6 条 Story，21 SP）已就绪进入并行开发。
 
 ---
 
@@ -42,9 +42,9 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | 产物 | 路径 | 当前状态 |
 | --- | --- | --- |
 | 团队协作与 9 天计划 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | 已定稿 |
-| Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | `product-brief.md`、`PRD.md` 已定稿；Phase 3 待完成 |
-| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | 待 Phase 3 初始化 |
-| 人机决策日志（目标 ≥15 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 4 / 15（否决/修改 4 / 5） |
+| Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 5 份规划产物全部定稿 |
+| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已就绪（Sprint 1 为 `ready-for-dev`） |
+| 人机决策日志（目标 ≥15 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 8 / 15（否决/修改 8 / 5，已达否决下限） |
 | 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
 | BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
 | Word 版作业说明（BMAD 交互过程 + 最终文件结构） | `README.docx` | 待 12/11 终稿汇总 |

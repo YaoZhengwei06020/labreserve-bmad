@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}LabReserve · 实验室共享设备预约管理系统{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/equipment">LabReserve 实验室设备预约</a>
+      {% if current_user %}
+      <nav class="site-nav">
+        <a href="/equipment">设备目录</a>
+        <a href="/my-bookings">我的预约</a>
+        {% if current_user.role == 'ADMIN' %}
+        <a href="/admin/bookings">预约管理</a>
+        {% endif %}
+        <a href="/profile">{{ current_user.display_name }} ({{ current_user.role }})</a>
+        <form class="inline-form" method="post" action="/logout">
+          <button type="submit" class="btn btn-secondary btn-sm">退出</button>
+        </form>
+      </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="container main-content">
+    {% if error %}
+    <div class="alert alert-error" role="alert">{{ error }}</div>
+    {% endif %}
+    {% if message %}
+    <div class="alert alert-success" role="status">{{ message }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">LabReserve · 高校实验室共享设备预约管理系统（北京时间 UTC+8）</div>
+  </footer>
+</body>
+</html>
