@@ -12,3 +12,7 @@
 - `control-Y-US12-log.md`：对照组 Y 的原始 Prompt、对话轮数、耗时、输出摘要、Review 命中清单
 - `treatment-X-US11-log.md`：实验组 X 的原始 Prompt、对话轮数、耗时、输出摘要、Review 命中清单
 - `metrics-summary.md`：讲义第 29 页五项指标对比表与误差/局限性分析（同步汇总至根目录 `retrospective.md`）
+
+## 实施前准备
+
+[记录与评审模板](preparation-templates.md)提供冻结协议、逐组原始记录、五项统计和共用评审清单。实验当天按实际内容填入归档文件。
