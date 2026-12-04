@@ -16,7 +16,7 @@
   1. 有效且 `is_active=1` 用户 `POST /login` 返回 `302` 跳转 `/equipment`（或经校验的站内 `next`），响应设置 `HttpOnly; SameSite=Lax` 会话 Cookie。
   2. 密码错误、用户名不存在或 `is_active=0` 时返回 `200/401` 统一失败提示，不泄露用户是否存在，不设置会话 Cookie。
   3. 外部 `next`（如 `https://evil.invalid/`、`//evil.invalid/`）被拒绝并回退至 `/equipment`。
-  4. `POST /logout` 清除会话 Cookie 并跳 `/login`，旧 Cookie 再次访问 `/equipment` 被重定向登录；`GET /logout` 返回 `405`。
+  4. `POST /logout` 在写事务内递增 `session_version` 并清除会话 Cookie、跳 `/login`；退出的旧 Cookie 再次访问 `/equipment` 被拦截，`GET /logout` 返回 `405`。
 
 ### US-02 服务端角色权限控制（Sprint 1，3 SP）
 - **关联**：`FR-02`、`BR-01`、`NFR-03`、`ADR-005`、`RULE-05`

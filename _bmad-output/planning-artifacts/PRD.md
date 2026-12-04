@@ -38,7 +38,7 @@ LabReserve 为高校单个实验室提供轻量、零专职运维、强并发一
 - 未登录用户访问登录页（`GET /login`），提交用户名与密码（`POST /login`）。
 - 凭证有效且 `is_active=1` 时建立服务端签名 `HttpOnly` 会话 Cookie 并跳转至 `/equipment`（或经校验的站内安全 `next` 路径，拒绝外部跳转 URL）。
 - 用户名不存在、密码错误或账号禁用时统一返回不泄露用户存在性的错误提示，不写入会话。
-- 登录用户仅能通过 `POST /logout` 退出登录，清除会话 Cookie 并跳转 `/login`；`GET /logout` 拒绝（`HTTP 405`）。
+- 登录用户仅能通过 `POST /logout` 退出登录：同一数据库事务内递增 `users.session_version`，使此前签发的会话令牌全部失效，再清除会话 Cookie 并跳转 `/login`；`GET /logout` 拒绝（`HTTP 405`）。
 
 ### FR-02 服务端角色权限控制（关联：`US-02`、`BR-01`、`NFR-03`）
 - 除 `/health`、`/login`、`/static/*` 外，所有业务页面与写入接口均要求已登录；未登录页面请求跳转 `/login?next=...`，JSON 接口返回 `HTTP 401`。

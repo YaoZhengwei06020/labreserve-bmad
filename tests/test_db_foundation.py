@@ -11,7 +11,14 @@ import pytest
 
 from app.clock import SHANGHAI_TZ, format_iso, frozen_clock, now, now_iso, parse_iso
 from app.db import create_user, init_db, read_connection, record_audit, write_transaction
-from app.security import hash_password, is_safe_next_url, sign_session, unsign_session, verify_password
+from app.security import (
+    SessionPayload,
+    hash_password,
+    is_safe_next_url,
+    sign_session,
+    unsign_session,
+    verify_password,
+)
 
 
 def test_init_db_creates_frozen_tables_and_wal(db_path: Path) -> None:
@@ -23,6 +30,10 @@ def test_init_db_creates_frozen_tables_and_wal(db_path: Path) -> None:
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         assert {"users", "equipment", "time_slots", "audit_logs"}.issubset(tables)
+        user_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
+        }
+        assert "session_version" in user_columns
         assert conn.execute("PRAGMA journal_mode;").fetchone()[0].lower() == "wal"
         assert conn.execute("PRAGMA foreign_keys;").fetchone()[0] == 1
 
@@ -125,11 +136,36 @@ def test_security_scrypt_session_and_safe_next_url() -> None:
     assert verify_password("LabPass#2026", hashed) is True
     assert verify_password("wrong", hashed) is False
 
-    token = sign_session(42)
-    assert unsign_session(token) == 42
+    token = sign_session(42, 3)
+    assert unsign_session(token) == SessionPayload(user_id=42, session_version=3)
     assert unsign_session(token + "tampered") is None
 
     assert is_safe_next_url("/equipment?status=AVAILABLE") is True
     assert is_safe_next_url("https://evil.example/login") is False
     assert is_safe_next_url("//evil.example/login") is False
     assert is_safe_next_url("javascript:alert(1)") is False
+
+
+def test_logout_session_version_invalidates_replayed_cookie(db_path: Path) -> None:
+    with write_transaction(db_path) as conn:
+        uid = create_user(conn, username="session-user", display_name="Session User", password="Secret123!")
+
+    with read_connection(db_path) as conn:
+        current_version = conn.execute(
+            "SELECT session_version FROM users WHERE id = ?", (uid,)
+        ).fetchone()["session_version"]
+    replayed_token = sign_session(uid, current_version)
+
+    with write_transaction(db_path) as conn:
+        conn.execute(
+            "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
+            (uid,),
+        )
+
+    with read_connection(db_path) as conn:
+        current_version = conn.execute(
+            "SELECT session_version FROM users WHERE id = ?", (uid,)
+        ).fetchone()["session_version"]
+    payload = unsign_session(replayed_token)
+    assert payload is not None
+    assert payload.session_version != current_version
