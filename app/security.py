@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import hmac
 import secrets
@@ -16,6 +17,14 @@ _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
 _SESSION_SALT = "labreserve-session-v1"
+
+
+@dataclass(frozen=True)
+class SessionPayload:
+    """Authenticated identity plus the token generation currently valid for that user."""
+
+    user_id: int
+    session_version: int
 
 
 def hash_password(password: str) -> str:
@@ -58,13 +67,15 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_secret_key(), salt=_SESSION_SALT)
 
 
-def sign_session(user_id: int) -> str:
-    """Create a signed session cookie value encoding the authenticated user ID."""
-    return _serializer().dumps({"uid": int(user_id)})
+def sign_session(user_id: int, session_version: int) -> str:
+    """Create a signed session token bound to the user's current session generation."""
+    if user_id <= 0 or session_version < 0:
+        raise ValueError("user_id must be positive and session_version must be non-negative")
+    return _serializer().dumps({"uid": int(user_id), "sv": int(session_version)})
 
 
-def unsign_session(token: str, max_age: int = SESSION_MAX_AGE_SECONDS) -> int | None:
-    """Verify and decode a signed session cookie value; return user_id or None."""
+def unsign_session(token: str, max_age: int = SESSION_MAX_AGE_SECONDS) -> SessionPayload | None:
+    """Verify a session token and return its user ID and session generation."""
     if not token:
         return None
     try:
@@ -72,7 +83,17 @@ def unsign_session(token: str, max_age: int = SESSION_MAX_AGE_SECONDS) -> int | 
     except (BadSignature, SignatureExpired):
         return None
     uid = payload.get("uid") if isinstance(payload, dict) else None
-    return int(uid) if isinstance(uid, int) else None
+    session_version = payload.get("sv") if isinstance(payload, dict) else None
+    if (
+        not isinstance(uid, int)
+        or isinstance(uid, bool)
+        or not isinstance(session_version, int)
+        or isinstance(session_version, bool)
+        or uid <= 0
+        or session_version < 0
+    ):
+        return None
+    return SessionPayload(user_id=uid, session_version=session_version)
 
 
 def is_safe_next_url(next_url: str | None) -> bool:

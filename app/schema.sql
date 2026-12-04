@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('MEMBER', 'ADMIN')),
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    session_version INTEGER NOT NULL DEFAULT 0 CHECK (session_version >= 0),
     created_at TEXT NOT NULL
 );
 
