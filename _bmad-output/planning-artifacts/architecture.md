@@ -52,6 +52,7 @@ Phase 3 一次性冻结全部 4 张表，避免 4 人并行开发产生迁移脚
 | `password_hash` | `TEXT NOT NULL` | `scrypt$<salt_hex>$<hash_hex>` 加盐哈希 |
 | `role` | `TEXT NOT NULL CHECK (role IN ('MEMBER', 'ADMIN'))` | 权威业务角色 |
 | `is_active` | `INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))` | 1 启用，0 禁用 |
+| `session_version` | `INTEGER NOT NULL DEFAULT 0 CHECK (session_version >= 0)` | 当前有效会话代次；退出登录时递增以吊销旧令牌 |
 | `created_at` | `TEXT NOT NULL` | 北京时间 ISO-8601（`+08:00`） |
 
 ### 2.2 `equipment`（共享设备表）
@@ -163,12 +164,13 @@ Phase 3 一次性冻结全部 4 张表，避免 4 人并行开发产生迁移脚
 
 ### ADR-005：采用标准库 `hashlib.scrypt` + `itsdangerous` 签名 HttpOnly 会话 Cookie（`Status: ACCEPTED`）
 - **背景**：`FR-01`、`FR-02`、`NFR-03` 要求安全密码存储、不可篡改会话与零环境安装坑。
-- **决策**：密码哈希封装在 `app/security.py`，采用 Python 标准库 `hashlib.scrypt`（随机 16 字节盐 + `hmac.compare_digest` 恒定时间比对）；登录态使用 `itsdangerous.URLSafeTimedSerializer` 签名的 `HttpOnly; SameSite=Lax` Cookie，每次受保护请求按 Cookie 中 `user_id` 实时回查数据库 `users` 表的 `is_active` 与 `role`。
+- **决策**：密码哈希封装在 `app/security.py`，采用 Python 标准库 `hashlib.scrypt`（随机 16 字节盐 + `hmac.compare_digest` 恒定时间比对）；登录态使用 `itsdangerous.URLSafeTimedSerializer` 签名的 `HttpOnly; SameSite=Lax` Cookie，令牌同时携带 `user_id` 与 `session_version`。每次受保护请求必须回查数据库 `users` 表的 `is_active`、`role` 与 `session_version`；`POST /logout` 在同一事务内递增 `session_version` 后再清除 Cookie，使被重放的旧 Cookie 立即失效。
 - **被否决的备选方案与否决理由**：
   1. **前端 `localStorage` 存 JWT**：否决。SSR 表单页面无需前端 JS 管理令牌，且 `localStorage` 易受 XSS 窃取，同时无状态 JWT 难以立即感知账号禁用或角色变更。
-  2. **第三方 `passlib[bcrypt]` 扩展**：否决。在 Windows 与新版 Python（如 3.13/3.15）环境下 `bcrypt`/`passlib` 常出现兼容与编译故障；标准库 `scrypt` 零外部依赖且密码学强度更高（见决策 `D-008`）。
-- **影响与代价**：每次受保护请求多一次按主键查询 `users`（微秒级），换取账号禁用立即生效与零第三方安全库安装故障。
-- **追踪**：`FR-01`、`FR-02`、`FR-03`、`NFR-03`、`D-008`。
+  2. **第三方 `passlib[bcrypt]` 扩展**：否决。在 Windows 与新版 Python 环境下 `bcrypt`/`passlib` 常出现兼容与编译故障；标准库 `scrypt` 零外部依赖且密码学强度更高（见决策 `D-008`）。
+  3. **仅清除浏览器 Cookie、不维护会话代次**：否决。清除客户端 Cookie 不能阻止攻击者重放已复制的旧令牌，无法满足 `US-01` 的退出失效验收标准（见决策 `D-009`）。
+- **影响与代价**：每次受保护请求多一次按主键查询 `users`（微秒级），并以一次轻量 `UPDATE` 换取账号禁用及退出登录立即生效。
+- **追踪**：`FR-01`、`FR-02`、`FR-03`、`NFR-03`、`D-008`、`D-009`。
 
 ### ADR-006：业务写入与审计日志同步同事务提交/回滚（`Status: ACCEPTED`）
 - **背景**：`BR-08`、`FR-06`、`FR-11`、`FR-12`、`FR-13` 要求每次预约、取消、设备启停与维护变更均留下可信审计记录，不能出现“业务成功但审计丢失”或“业务失败却多出审计”。
