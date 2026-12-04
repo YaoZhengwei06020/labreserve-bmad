@@ -25,5 +25,5 @@
 | NFR 编号 | 量化指标 | 关联 ADR | 自动化验证脚本 | 实测证据路径 | 验收状态 |
 | --- | --- | --- | --- | --- | --- |
 | NFR-01 | 20 线程并发抢同一时段：仅 1 成功、19 返回 409、0 锁死 500 | ADR-002, ADR-003, ADR-004 | `tests/test_nfr_concurrency.py` | `docs/evidence/test-reports/` | pending |
-| NFR-02 | 50 用户 / 30 设备 / 1000 预约下，目录与日程 P95 ≤ 300ms | ADR-001, ADR-002 | [测量框架测试](../tests/test_nfr_performance.py)，真实页面与[数据方案](seed-demo-plan.md)待接入 | `docs/evidence/test-reports/` | pending |
+| NFR-02 | 50 用户 / 30 设备 / 1000 预约下，目录与日程 P95 ≤ 300ms | ADR-001, ADR-002 | [测量框架测试](../tests/test_nfr_performance.py)，[SQLite 数据与真实页面测量入口](seed-demo-plan.md)已接入，待正式路由 | `docs/evidence/test-reports/` | pending |
 | NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | `tests/test_auth.py` | `docs/evidence/test-reports/` | pending |

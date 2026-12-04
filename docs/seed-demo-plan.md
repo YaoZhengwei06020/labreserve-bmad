@@ -1,6 +1,6 @@
 # 演示与性能数据准备
 
-本计划用于 `scripts/seed_demo.py` 和 NFR-02。正式接入依赖 `app/db.py`、`app/schema.sql`、账号密码入口和预约时间规则。数据规划已形成，脚本和 SQLite 写入验证待公共基座入库。
+数据按冻结的四表结构写入指定 SQLite 库。入口为 `python -m scripts.seed_demo --db-path <path> --start-date YYYY-MM-DD`，密码从 `LABRESERVE_DEMO_PASSWORD` 读取。见 [启动说明](../README.md)。
 
 ## 数据生成规则
 
@@ -18,7 +18,7 @@
 2. 检查所有预约指向有效成员和设备，并对每台设备按开始时间排序，逐条断言前一条的结束时间小于或等于后一条的开始时间。
 3. 以已登录成员调用真实设备目录和真实单设备日程，确认响应确实来自该数据集。两页分别预热和采样，原始报告保存于 `docs/evidence/test-reports/`。见 [NFR-02 测量规格](../_bmad-output/implementation-artifacts/spec-nfr-02-measurement.md)。
 
-同库重复运行的去重键等待公共表评审。数据脚本使用演示或测试库，不清空共享数据库。
+同库同日期复跑按创建审计中的种子来源识别演示预约，保留已有记录及密码。遇到别的有效占用或不匹配的同名账号时整批写入回滚，原记录保留，包含已取消的演示预约。每次新增的设备、预约及审计在同一个 SQLite 写事务内提交。
 
 ## 性能框架调用点
 
@@ -36,4 +36,4 @@ report = run_benchmark(
 assert report["passed"]
 ```
 
-每页默认预热 5 次、串行采样 50 次。报告逐页列出样本、nearest-rank P95、HTTP 和传输错误，以及是否满足 300 ms。正式证据另记环境、数据行数、日期参数和实际代码提交。
+每页默认预热 5 次、串行采样 50 次。报告逐页列出样本、nearest-rank P95、HTTP 和传输错误，以及是否满足 300 ms。真实集成用例为 `test_nfr02_real_pages`，三个路由挂载前显式跳过。路由缺失或数据、页面预检查未通过时，输出报告状态为 `not-measured`。正式复测可设置 `LABRESERVE_NFR02_REPORT` 指定 JSON 输出路径，并附环境、数据行数、日期参数和实际代码提交。
