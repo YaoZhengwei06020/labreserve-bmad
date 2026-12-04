@@ -82,7 +82,7 @@ Phase 3 一次性冻结全部 4 张表，避免 4 人并行开发产生迁移脚
 | `cancelled_at` | `TEXT` | 取消时间（`+08:00`） |
 | `created_at` | `TEXT NOT NULL` | 创建时间（`+08:00`） |
 
-- **检查约束**：`CHECK (end_time > start_time)`
+- **检查约束**：`start_time` 与 `end_time` 均通过 `length(...) = 25 AND ... GLOB 'YYYY-MM-DDTHH:MM:SS+08:00'` 强制为标准北京时间 ISO 字符串，且满足 `CHECK (end_time > start_time)`，从存储层保证 `RULE-03` 字典序区间比较与真实时间序严格一致。
 - **核心索引**：
   - `idx_time_slots_equip_active_range ON time_slots(equipment_id, status, start_time, end_time)`（加速冲突检测与单设备日程查询，支撑 `NFR-01`、`NFR-02`）
   - `idx_time_slots_user_created ON time_slots(user_id, start_time DESC)`（加速“我的预约”查询）
