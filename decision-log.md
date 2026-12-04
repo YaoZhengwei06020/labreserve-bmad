@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **10 / 15** 条；其中**否决或实质修改 AI 建议** **10 / 5** 条。
+> **当前进度**：正式记录 **11 / 15** 条；其中**否决或实质修改 AI 建议** **11 / 5** 条。  
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -43,7 +43,7 @@
 
 ## D-003  2026-12-04  修改预约时间规则为可测试的精确边界参数
 
-- **参与者**：姚政伟（复核：刘昊文，待群内确认）
+- **参与者**：姚政伟（复核：刘昊文，已确认 2026-12-04）
 - **触发**：`bmad-prd` 第 2 轮（细化 `FR-09` 预约合法性校验）
 - **智能体的建议**：AI 最初仅笼统描述为“校验预约时间合法，避免过短或过长占用”，未给出明确时长阈值、粒度、时区及端点开闭约定。
 - **判断与依据**：**修改**。依据 `FR-09`、`FR-10` 及课程“验收标准须可直接翻译为测试断言”的要求，含糊规则会导致不同组员在实现和评审时口径分裂（例如相邻时段是否算冲突）。团队明确修改为：单次 30 分钟–4 小时、提前 ≤7 天、30 分钟粒度、统一北京时间（`Asia/Shanghai`）、区间左闭右开 `[start, end)` 允许相邻时段。
@@ -70,7 +70,7 @@
 
 ## D-006  2026-12-04  否决本机部署 PostgreSQL 17，改用 SQLite（WAL 模式）单文件数据库
 
-- **参与者**：姚政伟（复核：刘昊文，待群内确认）
+- **参与者**：姚政伟（复核：刘昊文，已确认 2026-12-04）
 - **触发**：`bmad-architecture` 第 2 轮（数据库选型与 `ADR-002`）
 - **智能体的建议**：AI 建议继续使用 `PostgreSQL 17` 配合 `btree_gist` 排斥约束处理预约时段互斥，理由是服务端数据库自带排斥约束且贴近生产级并发方案。
 - **判断与依据**：**否决**。依据 `ADR-002`、`NFR-01`、`NFR-02` 与团队前期真实踩坑经历（前期尝试 PostgreSQL 17 在 Windows 中文路径初始化失败且需维护多份隔离运行包脚本，严重阻碍 3 位组员在各自电脑并行开发，且违反 `product-brief.md` 约束 2“管理员无专职数据库运维能力”）。在单实验室 20–50 人规模下，改用 Python 标准库内置的 `SQLite WAL + busy_timeout=5000 + BEGIN IMMEDIATE` 可实现零安装成本与可复现并发保护。
@@ -79,7 +79,7 @@
 
 ## D-007  2026-12-04  否决仅用应用层 `threading.Lock`，强制采用数据库级 `BEGIN IMMEDIATE` 事务锁
 
-- **参与者**：姚政伟（复核：刘昊文，待群内确认）
+- **参与者**：姚政伟（复核：刘昊文，已确认 2026-12-04）
 - **触发**：`bmad-architecture` 第 3 轮（细化 SQLite 并发保护机制与 `ADR-004`）
 - **智能体的建议**：AI 在切换至 SQLite 后建议采用 Python 进程内全局 `threading.Lock` 保护预约创建函数，理由是实现简单、能避免 SQLite 并发写冲突。
 - **判断与依据**：**否决**。依据 `FR-10`、`NFR-01` 与 `ADR-004`：① 进程内 `threading.Lock` 一旦在多进程/多 Worker 部署或独立连接并发写入时即完全失效；② 默认 SQLite `DEFERRED` 事务在并发“先查后插”升级写锁时会直接触发不可等待的 `database is locked` 异常。改由 `app/db.py` 统一封装 `write_transaction()` 显式执行 `BEGIN IMMEDIATE`（配合 `busy_timeout=5000ms`），同时对多线程和多进程强制串行化写事务，并辅以部分唯一索引兜底。
@@ -104,11 +104,20 @@
 - **结果**：修改 `app/schema.sql`、`app/security.py`、`tests/test_db_foundation.py`、`PRD.md` 的 `FR-01`、`ADR-005`、`RULE-05`、`US-01` Story 卡及就绪报告；新增旧 Cookie 重放失效测试。
 - **事后验证**：公共基座已通过增量测试；待 `US-01` 实现 `POST /logout` 后，以完整登录→退出→重放旧 Token 集成测试确认。
 
-## D-010  2026-12-04  否决 FastAPI 默认 Form 422 校验与盲目 PRG 跳转，采用显式载荷解析与状态码保持 SSR 渲染
+## D-010  2026-12-04  修改 `time_slots` 时间约束与解析逻辑，强制标准 `+08:00` ISO 格式保障字典序区间互斥
+
+- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **触发**：Phase 1–3 规划与并发基座交叉评审（`ADR-003`、`ADR-004`、`RULE-02`、`RULE-03`、`US-08`/`US-09`）
+- **智能体的建议**：公共基座初稿仅在 `time_slots` 设置 `CHECK (end_time > start_time)`，且 `app.clock.parse_iso()` 直接调用 `datetime.fromisoformat()` 未拦截缺失时分秒的纯日期输入或亚秒精度，默认假定上层传入的任意合法 ISO 字符串都可直接参与 SQLite `TEXT` 区间比较。
+- **判断与依据**：**修改**。依据 `BR-03`、`BR-04`、`FR-09`、`FR-10`、`NFR-01`、`RULE-02` 与 `RULE-03`：SQLite 无原生带时区时间类型，`RULE-03` 的重叠判定 `start_time < ? AND end_time > ?` 完全建立在“所有存储与查询值均为定长 25 位 `YYYY-MM-DDTHH:MM:SS+08:00` 字符串，字典序严格等价于时间序”的前提上。一旦前端 `<input type="datetime-local">` 提交的无秒串（`YYYY-MM-DDTHH:MM`）、空格分隔串或 `Z` 时区串未经归一化直接写入（尤其在实验 A 对照组 `US-12` 不提供 `project-context.md` 的场景下），字典序比较将静默失真并引发预约与维护双订；同时 Python 3.11+ 的 `fromisoformat("YYYY-MM-DD")` 会将纯日期静默解析为 `00:00:00`。必须在表级约束与时钟工具双层兜底。
+- **结果**：修改 `app/schema.sql` 为 `time_slots.start_time`/`end_time` 增加 25 位 `+08:00` ISO 格式 `GLOB` `CHECK` 约束；修改 `app/clock.py` 收紧 `parse_iso()`（拒绝不含显式时间部分的纯日期串）并新增 `normalize_iso()`（拒绝亚秒精度并统一输出 `+08:00` 标准串）；同步对齐 `PRD.md`（`FR-09` 秒位约束）、`architecture.md`、`3-2-create-reservation.md` 与 `tests/test_db_foundation.py`。
+- **事后验证**：全量 `pytest`（19 passed, 1 skipped）通过；新增基座单测验证空格分隔、缺秒及 `Z` 后缀非标字符串均被 `sqlite3.IntegrityError` 阻断，且与 `seed_demo.py` 的 1000 条预约及维护测试数据 100% 兼容。
+
+## D-011  2026-12-04  否决 FastAPI 默认 Form 422 校验与盲目 PRG 跳转，采用显式载荷解析与状态码保持 SSR 渲染
 
 - **参与者**：刘昊文（复核：罗永煌，待确认）
 - **触发**：`bmad-build` 第 1 轮（Story：`US-08` `3-2-create-reservation`）
 - **智能体的建议**：AI 默认按 FastAPI 常规写法将 `POST /equipment/{id}/book` 声明为 `equipment_id: int` 路径绑定 + `Form(...)` 必填参数，在预约创建成功后返回 `302/303` 重定向至 `/equipment/{id}` 或 `/my-bookings`，并直接调用当时 `main` 基线上的 `app.clock.parse_iso()`（底层 `datetime.fromisoformat()`）解析时间输入，理由是符合框架默认习惯与标准 Web 表单 PRG 模式。
 - **判断与依据**：**否决 / 修改**。依据 `FR-02`、`FR-08`、`FR-09`、`FR-10`、`NFR-03`、`ADR-001`、`RULE-02`、`RULE-05`、`RULE-09`、`RULE-10` 及多人并行分支约束：① FastAPI 默认路径整数转换与 `Form(...)` 绑定会在进入鉴权与业务规则前直接抛出 `HTTP 422`，既使未登录访问 `/equipment/E001/book` 绕过 `302`/`401` 鉴权门禁（违反 `FR-02`/`NFR-03`），又使缺失字段或 JSON 请求返回 `422` 而非 `FR-09`/`US-08` 强制要求的 `HTTP 400`；② Sprint 1 并行开发期间 Epic 2（`/equipment/{id}`）与 Epic 4（`/my-bookings`）尚未合入且 `base.html` 无 Flash 会话存储，盲目 `302` 跳转会导致 `TestClient` 默认跟随跳转触发 `404` 并丢失预约编号回执；③ 在 `fix/epic3-iso-slot-guard` 合入前，Python 3.11 的 `fromisoformat("2026-12-06")` 会将不含时间部分的纯日期串静默解析为 `00:00:00`，绕过 30 分钟粒度校验；同时 `<input type="datetime-local">` 无法回显带 `+08:00` 偏移的字符串。因此修改为：先执行兼容 `int` 与 `SessionPayload`（含 `session_version` 代次核验）的服务端鉴权，再显式解析表单/JSON 载荷；在 `BEGIN IMMEDIATE` 锁前完成静态格式、秒位、时长与半点粒度校验，锁内完成可控时钟窗口、设备门禁与区间互斥校验；按内容协商直接返回保持精确状态码（`200`/`400`/`404`/`409`）的 SSR 页面或 JSON，并将回填值归一化为 `YYYY-MM-DDTHH:MM`。
 - **结果**：新增 `app/booking/service.py`、`app/booking/router.py`、`app/booking/__init__.py`、`app/templates/booking/create.html`，在 `app/main.py` 挂载 `booking_router`，并编写 `tests/test_booking.py`（43 项正向/反向参数化与安全回归用例）。
-- **事后验证**：全量 `pytest`（62 passed, 1 skipped）通过，生成测试报告 `docs/evidence/test-reports/lhw-us08.xml`；经 `bmad-build` 独立 `blind-hunter` 盲审验证无 `422` 泄露、无登出旧令牌绕过、无锁前无效写竞争。
+- **事后验证**：合入 `origin/main`（`899d527`）后全量 `pytest`（63 passed, 1 skipped）通过，生成测试报告 `docs/evidence/test-reports/lhw-us08.xml`；经 `bmad-build` 独立 `blind-hunter` 盲审验证无 `422` 泄露、无登出旧令牌绕过、无锁前无效写竞争。

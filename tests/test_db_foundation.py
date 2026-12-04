@@ -129,6 +129,40 @@ def test_clock_freeze_and_iso_helpers() -> None:
         assert parse_iso(format_iso(target)) == target
 
 
+def test_time_slots_enforce_canonical_shanghai_iso_and_reject_malformed_strings(db_path: Path) -> None:
+    import sqlite3
+    from app.clock import normalize_iso
+
+    assert normalize_iso("2026-12-08T09:30") == "2026-12-08T09:30:00+08:00"
+    assert normalize_iso("2026-12-08T01:30:00Z") == "2026-12-08T09:30:00+08:00"
+    with pytest.raises(ValueError):
+        parse_iso("2026-12-08")
+    with pytest.raises(ValueError):
+        normalize_iso("2026-12-08T09:30:00.123456+08:00")
+
+    with write_transaction(db_path) as conn:
+        uid = create_user(conn, username="iso-user", display_name="ISO User", password="Secret123!")
+        eq_id = conn.execute(
+            "INSERT INTO equipment (code, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            ("E-ISO", "紫外分光光度计", now_iso(), now_iso()),
+        ).lastrowid
+
+    for bad_start, bad_end in (
+        ("2026-12-08 10:00:00+08:00", "2026-12-08 11:00:00+08:00"),
+        ("2026-12-08T10:00", "2026-12-08T11:00"),
+        ("2026-12-08T02:00:00Z", "2026-12-08T03:00:00Z"),
+    ):
+        with pytest.raises(sqlite3.IntegrityError):
+            with write_transaction(db_path) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO time_slots (equipment_id, user_id, slot_type, status, start_time, end_time, created_at)
+                    VALUES (?, ?, 'RESERVATION', 'ACTIVE', ?, ?, ?)
+                    """,
+                    (eq_id, uid, bad_start, bad_end, now_iso()),
+                )
+
+
 def test_security_scrypt_session_and_safe_next_url() -> None:
     hashed = hash_password("LabPass#2026")
     assert hashed.startswith("scrypt$")

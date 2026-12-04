@@ -21,9 +21,9 @@
   - `app/templates/booking/create.html`（继承 `base.html`，零外部 CDN、零 `localStorage`，含停用禁用态与生效预约凭证回执）
   - `app/main.py`（挂载 `booking_router`，严格遵守 `RULE-10`）
 - **自动化测试与实测报告**：
-  - 测试套件：`tests/test_booking.py`（43 项参数化正向/反向与安全边界用例；全仓 `62 passed, 1 skipped`）
+  - 测试套件：`tests/test_booking.py`（43 项参数化正向/反向与安全边界用例；合入 PR #3 后全仓 `63 passed, 1 skipped`）
   - JUnit XML 报告：[lhw-us08.xml](../../test-reports/lhw-us08.xml)
-- **人机决策记录**：`decision-log.md` 新增 `D-010`（否决 FastAPI 默认 `Form(...)` `422` 校验与盲目 PRG `302` 跳转）
+- **人机决策记录**：`decision-log.md` 新增 `D-011`（合入 PR #3 `899d527` 的 `D-010` 后顺延编号；否决 FastAPI 默认 `Form(...)` `422` 校验与盲目 PRG `302` 跳转）
 
 ## 2. 对照罗永煌 Sprint 1 待复核清单自检结果
 
@@ -37,4 +37,4 @@
 ## 3. 人机协作小结（供 `README.docx` 汇总）
 
 - **BMAD 与智能体帮助点**：`compile-epic-context` 将 PRD、6 条 ADR 与 10 条 `project-context` 硬规则高度浓缩为统一实现契约；`step-oneshot` 内置的独立 `blind-hunter` 盲审子代理抓出了非整数路径参数在鉴权前触发 FastAPI `422`、`<input type="datetime-local">` 无法识别 `+08:00` 偏移导致表单清空、以及锁前静态预检未覆盖时长/粒度等深层边界细节。
-- **人类与规约纠偏点**：① 否决了框架默认的 `Form(...)` `422` 校验与未挂载跨模块路由时的盲目 `302` 跳转（记录为 `D-010`）；② 针对 `fix/epic3-iso-slot-guard` 与 `origin/main` 并行在途状态，显式实现 `int` / `SessionPayload`（含 `session_version` 代次失效）双兼容鉴权与纯日期串拦截；③ 识别出本机 Windows 沙盒下 `TestClient` 回环 `socketpair` 阻塞问题并切换至宿主环境完成全量验证。
+- **人类与规约纠偏点**：① 否决了框架默认的 `Form(...)` `422` 校验与未挂载跨模块路由时的盲目 `302` 跳转（记录为 `D-011`）；② 针对 `fix/epic3-iso-slot-guard` 与 `origin/main` 并行在途状态，显式实现 `int` / `SessionPayload`（含 `session_version` 代次失效）双兼容鉴权与纯日期串拦截；③ 识别出本机 Windows 沙盒下 `TestClient` 回环 `socketpair` 阻塞问题并切换至宿主环境完成全量验证。

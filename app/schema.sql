@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS time_slots (
     cancelled_by INTEGER REFERENCES users(id),
     cancelled_at TEXT,
     created_at TEXT NOT NULL,
+    CHECK (
+        length(start_time) = 25
+        AND start_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]+08:00'
+    ),
+    CHECK (
+        length(end_time) = 25
+        AND end_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]+08:00'
+    ),
     CHECK (end_time > start_time)
 );
 

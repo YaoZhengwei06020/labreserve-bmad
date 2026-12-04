@@ -36,9 +36,24 @@ def now_iso() -> str:
 
 
 def parse_iso(value: str) -> datetime:
-    """Parse an ISO-8601 datetime string into an aware Asia/Shanghai datetime."""
-    parsed = datetime.fromisoformat(value)
+    """Parse an ISO-8601 datetime string with explicit time into an aware Asia/Shanghai datetime."""
+    if not isinstance(value, str):
+        raise ValueError("ISO datetime value must be a string")
+    candidate = value.strip()
+    if not candidate or ":" not in candidate or (
+        "T" not in candidate and "t" not in candidate and " " not in candidate
+    ):
+        raise ValueError("ISO datetime string must include both date and time components")
+    parsed = datetime.fromisoformat(candidate)
     return to_shanghai(parsed)
+
+
+def normalize_iso(value: str) -> str:
+    """Parse an ISO datetime string and normalize it to canonical YYYY-MM-DDTHH:MM:SS+08:00."""
+    parsed = parse_iso(value)
+    if parsed.microsecond != 0:
+        raise ValueError("Sub-second precision is not allowed in canonical slot timestamps")
+    return format_iso(parsed)
 
 
 def set_clock(fixed: datetime) -> None:
