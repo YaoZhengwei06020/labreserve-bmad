@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`BASELINE_READY`（Phase 1–3 的 `PRD.md`、`architecture.md` 6 条 ADR、`epics.md` 及 12 张 Story 卡已定稿并对齐，公共核心基座已通过 `tests/test_db_foundation.py` 验证；各业务测试随 Sprint 1–2 PR 持续转绿）。
+> **当前状态**：`SPRINT_1_IN_PROGRESS`（Phase 1–3 规划基线与公共核心基座已定稿验证；`US-08` 已合入 `main` 处于 `review`，其余 Sprint 1 Story 并行推进中）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
@@ -13,8 +13,8 @@
 | FR-05 | 管理员新增与编辑设备 | ADR-002, ADR-005 | US-05 | `tests/test_equipment.py`（待实现） | pending |
 | FR-06 | 管理员启用与停用设备 | ADR-002, ADR-003, ADR-006 | US-06 | `tests/test_equipment.py`（待实现） | pending |
 | FR-07 | 查看单设备预约与维护日程 | ADR-001, ADR-003 | US-07 | `tests/test_booking.py`（待实现） | pending |
-| FR-08 | 提交合法时段预约 | ADR-003, ADR-004 | US-08 | `tests/test_booking.py`（待实现） | pending |
-| FR-09 | 预约时长与提前量规则校验 | ADR-003 | US-08 | `tests/test_booking.py`（待实现） | pending |
+| FR-08 | 提交合法时段预约 | ADR-003, ADR-004 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（43 项通过，[测试报告](evidence/test-reports/lhw-us08.xml)） | review |
+| FR-09 | 预约时长与提前量规则校验 | ADR-003 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（参数化边界全覆盖，[测试报告](evidence/test-reports/lhw-us08.xml)） | review |
 | FR-10 | 并发冲突检测与原子锁定保护 | ADR-002, ADR-003, ADR-004 | US-09 | `tests/test_nfr_concurrency.py`（待实现） | pending |
 | FR-11 | 查看个人预约与开始前自主取消 | ADR-003, ADR-004, ADR-006 | US-10 | [验收矩阵草案](us-10-acceptance-draft.md)，`tests/test_governance.py` 待接入 | pending |
 | FR-12 | 管理员设置/取消设备维护时段（实验 A：X） | ADR-003, ADR-004, ADR-006 | US-11 | `tests/test_governance.py`（待实现） | pending |

@@ -2,7 +2,7 @@
 
 《软件工程管理》（2026 秋）课程项目，采用 **BMAD-Method v6.12.1** 完整工程方法，面向高校单个实验室的共享仪器预约场景（实验室成员与设备管理员）。
 
-> **当前仓库阶段**：已完成 Phase 1–3 全套 BMAD 规划产物、实施就绪门禁（`PASS`）、首批 9 条真实决策（`D-001`–`D-009`）及公共 SQLite WAL 核心基座；Sprint 1（6 条 Story，21 SP）已就绪进入并行开发。
+> **当前仓库阶段**：已完成 Phase 1–3 全套 BMAD 规划产物、实施就绪门禁（`PASS`）、公共 SQLite WAL 核心基座与 11 条真实决策（`D-001`–`D-011`）；Sprint 1 进行中（`US-08` 预约创建与校验已合入 `main` 待复核收口，其余 Sprint 1 Story 并行推进）。
 
 ---
 
@@ -21,7 +21,7 @@ pip install -r requirements.txt
 # 3. 运行自动化测试
 pytest
 
-# 4. 启动本地开发服务（当前基线提供 /health 探活端点，业务页面随 Sprint 1-2 合入）
+# 4. 启动本地开发服务（已接通 /health 与 /equipment/{id}/book，其余页面随 Sprint 1-2 合入）
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -56,7 +56,7 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | 团队协作与 9 天计划 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | 已定稿 |
 | Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 5 份规划产物全部定稿 |
 | 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已就绪（Sprint 1 为 `ready-for-dev`） |
-| 人机决策日志（目标 ≥15 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 9 / 15（否决/修改 9 / 5，已达否决下限） |
+| 人机决策日志（目标 ≥15 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 11 / 15（否决/修改 11 / 5，已达否决下限） |
 | 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
 | BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
 | Word 版作业说明（BMAD 交互过程 + 最终文件结构） | `README.docx` | 待 12/11 终稿汇总 |
@@ -80,9 +80,9 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 
 | 成员 | 负责阶段 | AI 宿主工具 | 模型版本 | BMAD 版本 | 过程证据目录 |
 | --- | --- | --- | --- | --- | --- |
-| 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity / 待补充 | Gemini / 待补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
-| 郑焰 | Epic 1（US-01~03） | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
-| 刘昊文 | Epic 3（US-07~09） | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/` |
-| 罗永煌 | Epic 4（US-10~12）与实验 A | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+| 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity | Gemini 4 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/YaoZhengwei-Phase1-2/`、`YaoZhengwei-Phase3/` |
+| 郑焰 | Epic 1（US-01~03） | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/` |
+| 刘昊文 | Epic 3（US-07~09） | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/`、`LiuHaowen-US08/` |
+| 罗永煌 | Epic 4（US-10~12）与实验 A | Codex | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LuoYonghuang-Sprint1-preparation/`、`LuoYonghuang-Sprint1-seed-demo/` |
 
 > 说明：所有 AI 生成内容均须经人类成员评审、测试与验证后方可合入 `main`；未发生的评审、测试或实验结果一律不提前预填。
