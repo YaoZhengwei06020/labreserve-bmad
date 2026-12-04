@@ -1,12 +1,23 @@
 """使用确定性时钟验证测量框架。真实 NFR-02 验收依赖业务页面。"""
 
 import json
+import os
+from datetime import timedelta
+from pathlib import Path
 from itertools import accumulate
 
 import pytest
+from fastapi.testclient import TestClient
 from httpx import ReadTimeout
 
+from starlette.routing import Match
+
+from app.clock import now
+from app.config import SESSION_COOKIE_NAME
+from app.db import read_connection
+from app.main import app
 from scripts import benchmark_nfr02
+from scripts.seed_demo import seed_demo
 
 
 def set_durations(monkeypatch, durations_ms):
@@ -151,3 +162,76 @@ def test_transport_failure_writes_failed_report_and_measures_other_page(monkeypa
     assert catalog["transport_errors"] == [{"phase": "sample", "request": 1, "error_type": "ReadTimeout"}]
     assert schedule["passed"] and schedule["p95_ms"] == 7
     assert not json.loads(path.read_text(encoding="utf-8"))["passed"]
+
+
+def _write_unmeasured_report(path, reason):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"status": "not-measured", "passed": False, "reason": reason}, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_nfr02_real_pages(db_path, tmp_path):
+    """待三个真实路由挂载后自动接入登录与页面验收。"""
+    report_override = os.environ.get("LABRESERVE_NFR02_REPORT")
+    report_path = Path(report_override) if report_override else tmp_path / "nfr-02.json"
+    requirements = (("POST", "/login"), ("GET", "/equipment"), ("GET", "/equipment/1/schedule"))
+    missing = [
+        f"{method} {path}"
+        for method, path in requirements
+        if not any(
+            route.matches({"type": "http", "method": method, "path": path, "root_path": ""})[0] is Match.FULL
+            for route in app.routes
+        )
+    ]
+    if missing:
+        reason = "等待真实业务路由 " + "、".join(missing)
+        _write_unmeasured_report(report_path, reason)
+        pytest.skip(reason)
+
+    _write_unmeasured_report(report_path, "数据准备或页面预检查尚未完成")
+    password = "nfr02-demo-fixture-password"
+    start_date = now().date() + timedelta(days=1)
+    seed_demo(db_path, start_date=start_date, password=password)
+    with read_connection(db_path) as conn:
+        counts = conn.execute(
+            """
+            SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM equipment),
+                   (SELECT COUNT(*) FROM time_slots WHERE status = 'ACTIVE' AND slot_type = 'RESERVATION')
+            """
+        ).fetchone()
+        assert tuple(counts) == (50, 30, 1000)
+        equipment_id = conn.execute("SELECT id FROM equipment WHERE code = 'DEMO-E001'").fetchone()[0]
+        schedule_times = conn.execute(
+            """
+            SELECT start_time, end_time FROM time_slots
+            WHERE equipment_id = ? AND status = 'ACTIVE' AND slot_type = 'RESERVATION'
+              AND substr(start_time, 1, 10) = ?
+            """,
+            (equipment_id, start_date.isoformat()),
+        ).fetchall()
+        assert len(schedule_times) == 17
+
+    catalog_path = "/equipment"
+    schedule_path = f"/equipment/{equipment_id}/schedule?date={start_date.isoformat()}"
+    with TestClient(app, raise_server_exceptions=False) as client:
+        login = client.post("/login", data={"username": "user", "password": password}, follow_redirects=False)
+        catalog = client.get(catalog_path, follow_redirects=False)
+        schedule = client.get(schedule_path, follow_redirects=False)
+        _write_unmeasured_report(
+            report_path, f"页面预检查: 登录 {login.status_code}，目录 {catalog.status_code}，日程 {schedule.status_code}",
+        )
+        assert login.status_code == 302
+        assert SESSION_COOKIE_NAME in client.cookies
+        assert catalog.status_code == 200 and "DEMO-E001" in catalog.text
+        assert schedule.status_code == 200 and schedule.text.count("预约") >= len(schedule_times)
+        assert all(time[11:16] in schedule.text for slot in schedule_times for time in slot)
+        report = benchmark_nfr02.run_benchmark(
+            lambda path: client.get(path, follow_redirects=False).status_code,
+            catalog_path=catalog_path,
+            schedule_path=schedule_path,
+            report_path=report_path,
+        )
+
+    assert report["passed"], f"NFR-02 未通过，报告：{report_path}"

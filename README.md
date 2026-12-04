@@ -27,6 +27,18 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 浏览器访问 `http://127.0.0.1:8000/health` 验证进程正常响应。
 
+### 初始化演示 SQLite 库
+
+```powershell
+$env:LABRESERVE_DB_PATH = Join-Path $PWD 'data/demo.db'
+$env:LABRESERVE_DEMO_PASSWORD = '<替换为仅用于演示的密码>'
+$seedDate = python -c "from datetime import timedelta; from app.clock import now; print((now().date() + timedelta(days=1)).isoformat())"
+python -m scripts.seed_demo --db-path $env:LABRESERVE_DB_PATH --start-date $seedDate
+Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
+```
+
+演示账号为普通成员 `user` 和管理员 `admin`。用同一库和同一日期复跑时，已有数据和密码保留。启动服务时保留 `LABRESERVE_DB_PATH`，让应用读取同一个演示库。见 [演示数据与性能验收](docs/seed-demo-plan.md)。
+
 ### 安装课程 BMAD-Method（v6.12.1）
 
 环境要求：Node.js 20.12+（`npx` 可用）。各组员可自选 AI 宿主工具（如 `codex`、`cursor`、`claude-code` 等）：
