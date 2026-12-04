@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from app.booking import booking_router
 from app.db import init_db
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -33,7 +34,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 # Feature routers will be mounted below one line per module (RULE-10):
 # app.include_router(auth_router)        # Epic 1 - 郑焰
 # app.include_router(equipment_router)   # Epic 2 - 姚政伟
-# app.include_router(booking_router)     # Epic 3 - 刘昊文
+app.include_router(booking_router)     # Epic 3 - 刘昊文
 # app.include_router(governance_router)  # Epic 4 - 罗永煌
 
 

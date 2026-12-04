@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}{% if equipment %}预约设备 · {{ equipment.name }}{% else %}设备不存在{% endif %} - LabReserve{% endblock %}
+
+{% block content %}
+{% if equipment %}
+<section class="card">
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px;">
+    <h1 style="margin: 0; font-size: 1.35rem;">申请预约设备：{{ equipment.name }}（{{ equipment.code }}）</h1>
+    {% if equipment.status == 'AVAILABLE' %}
+    <span class="badge badge-available">可用 (AVAILABLE)</span>
+    {% else %}
+    <span class="badge badge-disabled">已停用 (DISABLED)</span>
+    {% endif %}
+  </div>
+  <p style="margin: 6px 0; color: var(--muted);">
+    <strong>存放位置：</strong>{{ equipment.location or '未标注' }}
+    {% if equipment.description %} ｜ <strong>设备说明：</strong>{{ equipment.description }}{% endif %}
+  </p>
+  <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
+    <a class="btn btn-secondary btn-sm" href="/equipment/{{ equipment.id }}">返回设备详情</a>
+    <a class="btn btn-secondary btn-sm" href="/equipment/{{ equipment.id }}/schedule">查看设备日程</a>
+  </div>
+</section>
+
+{% if created_reservation %}
+<section class="card" aria-label="预约凭证">
+  <h2 style="margin-top: 0; font-size: 1.1rem;">已生效预约凭证</h2>
+  <table class="table">
+    <tbody>
+      <tr>
+        <th style="width: 160px;">预约编号</th>
+        <td>#{{ created_reservation.id }}</td>
+      </tr>
+      <tr>
+        <th>预约设备</th>
+        <td>{{ created_reservation.equipment_name }}（{{ created_reservation.equipment_code }}）</td>
+      </tr>
+      <tr>
+        <th>占用时段（左闭右开）</th>
+        <td><code>{{ created_reservation.start_time }}</code> 至 <code>{{ created_reservation.end_time }}</code></td>
+      </tr>
+      <tr>
+        <th>状态与类型</th>
+        <td><span class="badge badge-reservation">成员预约 ({{ created_reservation.slot_type }}) · 有效 ({{ created_reservation.status }})</span></td>
+      </tr>
+      <tr>
+        <th>预约用途</th>
+        <td>{{ created_reservation.purpose or '（未填写）' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2 style="margin-top: 0; font-size: 1.15rem;">填写预约时段</h2>
+  <p style="margin-top: 0; color: var(--muted); font-size: 0.9rem;">
+    预约规则：统一北京时间（UTC+8），左闭右开区间 <code>[开始时间, 结束时间)</code>；起止时间分钟须为 <code>00</code> 或 <code>30</code>（秒为 <code>00</code>）；单次时长 {{ min_booking_minutes }}–{{ max_booking_minutes }} 分钟；开始时间须晚于当前时间，且结束时间不超过未来 {{ max_advance_days }} 天。合法无冲突预约免审批即时生效。
+  </p>
+
+  <form method="post" action="/equipment/{{ equipment.id }}/book">
+    <div class="form-group">
+      <label for="start_time">开始时间（北京时间，00 或 30 分）</label>
+      <input
+        id="start_time"
+        name="start_time"
+        type="datetime-local"
+        step="1800"
+        min="{{ min_datetime_local }}"
+        max="{{ max_datetime_local }}"
+        value="{{ form_start_time }}"
+        required
+      >
+    </div>
+
+    <div class="form-group">
+      <label for="end_time">结束时间（北京时间，00 或 30 分）</label>
+      <input
+        id="end_time"
+        name="end_time"
+        type="datetime-local"
+        step="1800"
+        min="{{ min_datetime_local }}"
+        max="{{ max_datetime_local }}"
+        value="{{ form_end_time }}"
+        required
+      >
+    </div>
+
+    <div class="form-group">
+      <label for="purpose">预约用途备注（选填）</label>
+      <textarea
+        id="purpose"
+        name="purpose"
+        rows="3"
+        maxlength="500"
+        placeholder="选填：实验课题、检测样品或仪器配件使用说明"
+      >{{ form_purpose }}</textarea>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: center;">
+      <button type="submit" class="btn" {% if equipment.status != 'AVAILABLE' %}disabled aria-disabled="true"{% endif %}>提交预约</button>
+      <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
+    </div>
+  </form>
+</section>
+{% else %}
+<section class="card">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">未找到指定设备</h1>
+  <p style="color: var(--muted);">您请求预约的共享设备不存在或编号无效，请返回设备目录重新选择。</p>
+  <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
+</section>
+{% endif %}
+{% endblock %}

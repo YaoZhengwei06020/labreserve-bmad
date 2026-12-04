@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **10 / 15** 条；其中**否决或实质修改 AI 建议** **10 / 5** 条。  
+> **当前进度**：正式记录 **11 / 15** 条；其中**否决或实质修改 AI 建议** **11 / 5** 条。  
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -113,3 +113,11 @@
 - **结果**：修改 `app/schema.sql` 为 `time_slots.start_time`/`end_time` 增加 25 位 `+08:00` ISO 格式 `GLOB` `CHECK` 约束；修改 `app/clock.py` 收紧 `parse_iso()`（拒绝不含显式时间部分的纯日期串）并新增 `normalize_iso()`（拒绝亚秒精度并统一输出 `+08:00` 标准串）；同步对齐 `PRD.md`（`FR-09` 秒位约束）、`architecture.md`、`3-2-create-reservation.md` 与 `tests/test_db_foundation.py`。
 - **事后验证**：全量 `pytest`（19 passed, 1 skipped）通过；新增基座单测验证空格分隔、缺秒及 `Z` 后缀非标字符串均被 `sqlite3.IntegrityError` 阻断，且与 `seed_demo.py` 的 1000 条预约及维护测试数据 100% 兼容。
 
+## D-011  2026-12-04  否决 FastAPI 默认 Form 422 校验与盲目 PRG 跳转，采用显式载荷解析与状态码保持 SSR 渲染
+
+- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **触发**：`bmad-build` 第 1 轮（Story：`US-08` `3-2-create-reservation`）
+- **智能体的建议**：AI 默认按 FastAPI 常规写法将 `POST /equipment/{id}/book` 声明为 `equipment_id: int` 路径绑定 + `Form(...)` 必填参数，在预约创建成功后返回 `302/303` 重定向至 `/equipment/{id}` 或 `/my-bookings`，并直接调用当时 `main` 基线上的 `app.clock.parse_iso()`（底层 `datetime.fromisoformat()`）解析时间输入，理由是符合框架默认习惯与标准 Web 表单 PRG 模式。
+- **判断与依据**：**否决 / 修改**。依据 `FR-02`、`FR-08`、`FR-09`、`FR-10`、`NFR-03`、`ADR-001`、`RULE-02`、`RULE-05`、`RULE-09`、`RULE-10` 及多人并行分支约束：① FastAPI 默认路径整数转换与 `Form(...)` 绑定会在进入鉴权与业务规则前直接抛出 `HTTP 422`，既使未登录访问 `/equipment/E001/book` 绕过 `302`/`401` 鉴权门禁（违反 `FR-02`/`NFR-03`），又使缺失字段或 JSON 请求返回 `422` 而非 `FR-09`/`US-08` 强制要求的 `HTTP 400`；② Sprint 1 并行开发期间 Epic 2（`/equipment/{id}`）与 Epic 4（`/my-bookings`）尚未合入且 `base.html` 无 Flash 会话存储，盲目 `302` 跳转会导致 `TestClient` 默认跟随跳转触发 `404` 并丢失预约编号回执；③ 在 `fix/epic3-iso-slot-guard` 合入前，Python 3.11 的 `fromisoformat("2026-12-06")` 会将不含时间部分的纯日期串静默解析为 `00:00:00`，绕过 30 分钟粒度校验；同时 `<input type="datetime-local">` 无法回显带 `+08:00` 偏移的字符串。因此修改为：先执行兼容 `int` 与 `SessionPayload`（含 `session_version` 代次核验）的服务端鉴权，再显式解析表单/JSON 载荷；在 `BEGIN IMMEDIATE` 锁前完成静态格式、秒位、时长与半点粒度校验，锁内完成可控时钟窗口、设备门禁与区间互斥校验；按内容协商直接返回保持精确状态码（`200`/`400`/`404`/`409`）的 SSR 页面或 JSON，并将回填值归一化为 `YYYY-MM-DDTHH:MM`。
+- **结果**：新增 `app/booking/service.py`、`app/booking/router.py`、`app/booking/__init__.py`、`app/templates/booking/create.html`，在 `app/main.py` 挂载 `booking_router`，并编写 `tests/test_booking.py`（43 项正向/反向参数化与安全回归用例）。
+- **事后验证**：合入 `origin/main`（`899d527`）后全量 `pytest`（63 passed, 1 skipped）通过，生成测试报告 `docs/evidence/test-reports/lhw-us08.xml`；经 `bmad-build` 独立 `blind-hunter` 盲审验证无 `422` 泄露、无登出旧令牌绕过、无锁前无效写竞争。
