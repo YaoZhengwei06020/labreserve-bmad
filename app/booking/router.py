@@ -1,13 +1,16 @@
-"""FastAPI SSR & JSON routes for Epic 3 reservation creation (US-08)."""
+"""FastAPI SSR & JSON routes for Epic 3 reservation creation & concurrency protection (US-08, US-09)."""
 
 from __future__ import annotations
 
+from datetime import timedelta
 import inspect
 import json
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.params import Depends as DependsParam
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
@@ -16,11 +19,12 @@ from app.booking.service import (
     BookingError,
     BookingValidationError,
     EquipmentNotFoundError,
+    SlotConflictError,
+    booking_input_bounds_datetime_local,
     create_reservation,
     default_booking_slot_inputs,
     get_equipment_for_booking,
     parse_booking_datetime,
-    window_bounds_datetime_local,
 )
 from app.config import (
     MAX_ADVANCE_DAYS,
@@ -81,6 +85,14 @@ def _can_call_with_request_only(fn: Any) -> bool:
     return True
 
 
+_MISSING = object()
+
+
+def _resolve_request_db_path(request: Request) -> Path | str | None:
+    """Support optional app.state.db_path override alongside LABRESERVE_DB_PATH (architecture.md §5)."""
+    return getattr(request.app.state, "db_path", None)
+
+
 def _normalize_user_candidate(candidate: Any) -> dict[str, Any] | None:
     """Validate and normalize a user record from Epic 1's auth guard, enforcing is_active == 1."""
     if candidate is None:
@@ -95,23 +107,69 @@ def _normalize_user_candidate(candidate: Any) -> dict[str, Any] | None:
             "username": getattr(candidate, "username", ""),
             "display_name": getattr(candidate, "display_name", ""),
             "role": getattr(candidate, "role", "MEMBER"),
-            "is_active": getattr(candidate, "is_active", 0),
+            "is_active": getattr(candidate, "is_active", _MISSING),
+            "session_version": getattr(candidate, "session_version", _MISSING),
         }
     else:
         return None
 
     uid = mapped.get("id")
-    is_active = mapped.get("is_active", 0)
     if not isinstance(uid, int) or isinstance(uid, bool) or uid <= 0:
         return None
-    if int(is_active) != 1:
-        return None
+
+    raw_active = mapped.get("is_active", _MISSING)
+    if raw_active is not _MISSING:
+        if raw_active is None or isinstance(raw_active, bool):
+            return None
+        try:
+            if int(raw_active) != 1:
+                return None
+        except (TypeError, ValueError):
+            return None
+
+    raw_sv = mapped.get("session_version", _MISSING)
+    normalized_sv: int | None = None
+    if raw_sv is not _MISSING and raw_sv is not None:
+        if not isinstance(raw_sv, int) or isinstance(raw_sv, bool) or raw_sv < 0:
+            return None
+        normalized_sv = raw_sv
+
     return {
         "id": uid,
         "username": str(mapped.get("username", "")),
         "display_name": str(mapped.get("display_name", "")),
         "role": str(mapped.get("role", "MEMBER")),
         "is_active": 1,
+        "session_version": normalized_sv,
+    }
+
+
+def _load_active_session_user(
+    user_id: int,
+    token_sv: int | None,
+    *,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Read authoritative active user record and verify session_version in SQLite (RULE-05)."""
+    with read_connection(db_path) as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None or int(row["is_active"]) != 1:
+        return None
+    resolved_sv: int | None = None
+    if "session_version" in row.keys():
+        db_sv = int(row["session_version"])
+        expected_sv = 0 if token_sv is None else token_sv
+        if db_sv != expected_sv:
+            return None
+        resolved_sv = db_sv
+
+    return {
+        "id": int(row["id"]),
+        "username": row["username"],
+        "display_name": row["display_name"],
+        "role": row["role"],
+        "is_active": int(row["is_active"]),
+        "session_version": resolved_sv,
     }
 
 
@@ -120,7 +178,8 @@ async def get_authenticated_user(request: Request) -> dict[str, Any] | None:
 
     Delegates to app.auth.deps.get_current_user if Epic 1's auth guard module has been merged
     with a compatible signature, otherwise performs full standalone verification compatible
-    with both legacy int and SessionPayload tokens.
+    with both legacy int and SessionPayload tokens. Blocking SQLite reads run via threadpool
+    so concurrent requests never stall the ASGI event loop.
     """
     try:
         from app.auth import deps as auth_deps  # type: ignore[attr-defined]
@@ -131,11 +190,16 @@ async def get_authenticated_user(request: Request) -> dict[str, Any] | None:
         helper = auth_deps.get_current_user
         if _can_call_with_request_only(helper):
             try:
-                candidate = helper(request)
-                if inspect.isawaitable(candidate):
-                    candidate = await candidate
-            except HTTPException:
-                return None
+                if inspect.iscoroutinefunction(helper):
+                    candidate = await helper(request)
+                else:
+                    candidate = await run_in_threadpool(helper, request)
+                    if inspect.isawaitable(candidate):
+                        candidate = await candidate
+            except HTTPException as exc:
+                if exc.status_code in (401, 403):
+                    return None
+                raise
             return _normalize_user_candidate(candidate)
 
     token = request.cookies.get(SESSION_COOKIE_NAME, "")
@@ -143,24 +207,8 @@ async def get_authenticated_user(request: Request) -> dict[str, Any] | None:
     if identity is None:
         return None
     user_id, token_sv = identity
-
-    with read_connection() as conn:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if row is None or int(row["is_active"]) != 1:
-        return None
-    if "session_version" in row.keys():
-        db_sv = int(row["session_version"])
-        expected_sv = 0 if token_sv is None else token_sv
-        if db_sv != expected_sv:
-            return None
-
-    return {
-        "id": int(row["id"]),
-        "username": row["username"],
-        "display_name": row["display_name"],
-        "role": row["role"],
-        "is_active": int(row["is_active"]),
-    }
+    db_path = _resolve_request_db_path(request)
+    return await run_in_threadpool(_load_active_session_user, user_id, token_sv, db_path=db_path)
 
 
 def _parse_equipment_id(raw_equipment_id: str) -> int:
@@ -212,12 +260,15 @@ def _unauthenticated_response(request: Request, *, is_json_body: bool = False) -
 
     accept = request.headers.get("accept", "").lower()
     if "text/html" in accept:
+        safe_next = request.url.path if is_safe_next_url(request.url.path) else "/equipment"
         return templates.TemplateResponse(
             request=request,
             name="booking/create.html",
             context={
                 "current_user": None,
                 "equipment": None,
+                "unauthenticated": True,
+                "login_url": f"/login?next={quote(safe_next, safe='/')}",
                 "error": "登录状态已失效或尚未登录，请先登录后再提交预约",
             },
             status_code=401,
@@ -272,18 +323,21 @@ def _render_booking_page(
     error: str | None = None,
     status_code: int = 200,
 ) -> Response:
-    min_local, max_local = window_bounds_datetime_local()
+    bounds = booking_input_bounds_datetime_local()
     return templates.TemplateResponse(
         request=request,
         name="booking/create.html",
         context={
             "current_user": current_user,
             "equipment": equipment,
+            "unauthenticated": False,
             "form_start_time": format_datetime_local_value(form_start_time),
             "form_end_time": format_datetime_local_value(form_end_time),
             "form_purpose": form_purpose if isinstance(form_purpose, str) else "",
-            "min_datetime_local": min_local,
-            "max_datetime_local": max_local,
+            "min_datetime_local": bounds["min_start"],
+            "max_start_datetime_local": bounds["max_start"],
+            "min_end_datetime_local": bounds["min_end"],
+            "max_datetime_local": bounds["max_end"],
             "created_reservation": created_reservation,
             "min_booking_minutes": MIN_BOOKING_MINUTES,
             "max_booking_minutes": MAX_BOOKING_MINUTES,
@@ -303,9 +357,10 @@ async def booking_form_page(request: Request, equipment_id: str) -> Response:
     if current_user is None:
         return _unauthenticated_response(request)
 
+    db_path = _resolve_request_db_path(request)
     try:
         parsed_equipment_id = _parse_equipment_id(equipment_id)
-        equipment = get_equipment_for_booking(parsed_equipment_id)
+        equipment = await run_in_threadpool(get_equipment_for_booking, parsed_equipment_id, db_path=db_path)
     except EquipmentNotFoundError as exc:
         if _wants_json(request):
             return JSONResponse({"detail": exc.message}, status_code=404)
@@ -318,13 +373,27 @@ async def booking_form_page(request: Request, equipment_id: str) -> Response:
         )
 
     default_start, default_end = default_booking_slot_inputs()
+    query_start = request.query_params.get("start_time")
+    query_end = request.query_params.get("end_time")
+    chosen_start = query_start if query_start is not None else default_start
+    if query_end is not None:
+        chosen_end = query_end
+    elif query_start is not None:
+        try:
+            parsed_q_start = parse_booking_datetime(query_start, field_label="开始时间")
+            chosen_end = (parsed_q_start + timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M")
+        except (BookingValidationError, OverflowError):
+            chosen_end = default_end
+    else:
+        chosen_end = default_end
+
     initial_error = "设备已停用，暂不可预约" if equipment["status"] != "AVAILABLE" else None
     return _render_booking_page(
         request,
         current_user=current_user,
         equipment=equipment,
-        form_start_time=request.query_params.get("start_time", default_start),
-        form_end_time=request.query_params.get("end_time", default_end),
+        form_start_time=chosen_start,
+        form_end_time=chosen_end,
         error=initial_error,
         status_code=200,
     )
@@ -340,6 +409,7 @@ async def submit_booking(request: Request, equipment_id: str) -> Response:
     if current_user is None:
         return _unauthenticated_response(request, is_json_body=is_json_hint)
 
+    db_path = _resolve_request_db_path(request)
     start_raw: object = ""
     end_raw: object = ""
     purpose_raw: object = ""
@@ -349,13 +419,18 @@ async def submit_booking(request: Request, equipment_id: str) -> Response:
     try:
         parsed_equipment_id = _parse_equipment_id(equipment_id)
         start_raw, end_raw, purpose_raw, is_json_body = await _extract_booking_payload(request)
-        # Authoritative user_id comes strictly from verified session + DB lookup (BR-01, RULE-05).
-        reservation = create_reservation(
+        # Authoritative user_id & session_version come strictly from verified session + DB lookup (BR-01, RULE-05).
+        # Offload blocking SQLite BEGIN IMMEDIATE transaction to worker threadpool so concurrent
+        # HTTP requests genuinely contend at SQLite lock level without blocking the ASGI event loop.
+        reservation = await run_in_threadpool(
+            create_reservation,
             equipment_id=parsed_equipment_id,
             user_id=int(current_user["id"]),
             start_time=start_raw,
             end_time=end_raw,
             purpose=purpose_raw,
+            expected_session_version=current_user.get("session_version"),
+            db_path=db_path,
         )
     except BookingAuthError:
         return _unauthenticated_response(request, is_json_body=is_json_body)
@@ -370,22 +445,31 @@ async def submit_booking(request: Request, equipment_id: str) -> Response:
             status_code=404,
         )
     except BookingError as exc:
+        equipment = exc.equipment
+        if equipment is None and parsed_equipment_id is not None:
+            try:
+                equipment = await run_in_threadpool(
+                    get_equipment_for_booking,
+                    parsed_equipment_id,
+                    db_path=db_path,
+                )
+            except EquipmentNotFoundError as not_found_exc:
+                if _wants_json(request, is_json_body=is_json_body):
+                    return JSONResponse({"detail": not_found_exc.message}, status_code=404)
+                return _render_booking_page(
+                    request,
+                    current_user=current_user,
+                    equipment=None,
+                    error=not_found_exc.message,
+                    status_code=404,
+                )
         if _wants_json(request, is_json_body=is_json_body):
-            return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
-        try:
-            equipment = (
-                get_equipment_for_booking(parsed_equipment_id)
-                if parsed_equipment_id is not None
-                else None
-            )
-        except EquipmentNotFoundError as not_found_exc:
-            return _render_booking_page(
-                request,
-                current_user=current_user,
-                equipment=None,
-                error=not_found_exc.message,
-                status_code=404,
-            )
+            payload: dict[str, Any] = {"detail": exc.message}
+            if isinstance(exc, SlotConflictError) and exc.conflict_slot is not None:
+                payload["conflict_slot_type"] = exc.conflict_slot["slot_type"]
+                payload["conflict_start_time"] = exc.conflict_slot["start_time"]
+                payload["conflict_end_time"] = exc.conflict_slot["end_time"]
+            return JSONResponse(payload, status_code=exc.status_code)
         return _render_booking_page(
             request,
             current_user=current_user,

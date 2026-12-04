@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{% if equipment %}预约设备 · {{ equipment.name }}{% else %}设备不存在{% endif %} - LabReserve{% endblock %}
+{% block title %}{% if equipment %}预约设备 · {{ equipment.name }}{% elif unauthenticated %}请先登录{% else %}设备不存在{% endif %} - LabReserve{% endblock %}
 
 {% block content %}
 {% if equipment %}
@@ -68,7 +68,7 @@
         type="datetime-local"
         step="1800"
         min="{{ min_datetime_local }}"
-        max="{{ max_datetime_local }}"
+        max="{{ max_start_datetime_local | default(max_datetime_local, true) }}"
         value="{{ form_start_time }}"
         required
       >
@@ -81,7 +81,7 @@
         name="end_time"
         type="datetime-local"
         step="1800"
-        min="{{ min_datetime_local }}"
+        min="{{ min_end_datetime_local | default(min_datetime_local, true) }}"
         max="{{ max_datetime_local }}"
         value="{{ form_end_time }}"
         required
@@ -104,6 +104,12 @@
       <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
     </div>
   </form>
+</section>
+{% elif unauthenticated %}
+<section class="card">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">请先登录后再提交预约</h1>
+  <p style="color: var(--muted);">您的登录会话已过期或尚未登录，请重新登录后继续办理设备预约。</p>
+  <a class="btn" href="{{ login_url | default('/login', true) }}">前往登录</a>
 </section>
 {% else %}
 <section class="card">
