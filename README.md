@@ -81,8 +81,8 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | 成员 | 负责阶段 | AI 宿主工具 | 模型版本 | BMAD 版本 | 过程证据目录 |
 | --- | --- | --- | --- | --- | --- |
 | 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity / 待补充 | Gemini / 待补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
-| 郑焰 | Epic 1（US-01~03） | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/` |
-| 刘昊文 | Epic 3（US-07~09） | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+| 郑焰 | Epic 1（US-01~03） | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
+| 刘昊文 | Epic 3（US-07~09） | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/` |
 | 罗永煌 | Epic 4（US-10~12）与实验 A | 待本人补充 | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/` |
 
 > 说明：所有 AI 生成内容均须经人类成员评审、测试与验证后方可合入 `main`；未发生的评审、测试或实验结果一律不提前预填。
