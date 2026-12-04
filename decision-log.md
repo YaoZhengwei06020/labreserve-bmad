@@ -95,7 +95,7 @@
 - **判断与依据**：**否决**。依据 `FR-01`、`FR-02`、`NFR-03`、`BR-08` 与 `ADR-005`/`ADR-006`：① Windows + Python 3.13/3.15 下 `bcrypt`/`passlib` 易出现原生编译与版本兼容错误，改用标准库 `hashlib.scrypt` 零依赖且更稳健；② SSR 页面使用 `HttpOnly; SameSite=Lax` 签名 Cookie 并实时回查数据库角色可防 XSS 且使禁用账号立即生效；③ 审计日志必须与业务状态同事务提交/回滚，异步写入在异常回滚时会造成审计失真。
 - **结果**：定稿 `architecture.md` 的 `ADR-005`、`ADR-006` 与 `project-context.md` 的 `RULE-05`、`RULE-06`、`RULE-07`、`RULE-08`。
 - **罗永煌复核意见** 确认同事务审计（ADR-006）。业务变更和审计记录应一起提交或回滚，公共基座的事务回滚用例已通过。
-- **事后验证**：待基座单测、Sprint 1 `US-01`/`US-02`（`NFR-03`）及事务回滚测试验证。
+- **事后验证**：基座的 `test_write_transaction_rolls_back_business_and_audit_atomically` 已通过。Sprint 1 `US-01`/`US-02`（`NFR-03`）的业务集成仍待验证。
 
 ## D-009  2026-12-04  修改签名 Cookie 退出机制，引入服务端会话代次校验
 

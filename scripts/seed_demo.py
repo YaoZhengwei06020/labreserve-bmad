@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -96,10 +97,27 @@ def _ensure_reservation(conn, equipment_id: int, member_id: int, start: datetime
     return True
 
 
-def seed_demo(db_path: Path, *, start_date: date, password: str) -> dict[str, int]:
+def _require_session_version(conn: sqlite3.Connection) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
+    if columns and "session_version" not in columns:
+        raise ValueError("已有 SQLite 库缺少 users.session_version。请用 --db-path 指定新的演示数据库。")
+
+
+def _check_existing_schema(db_path: Path) -> None:
+    if not db_path.exists():
+        return
+
+    uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        _require_session_version(conn)
+
+
+def seed_demo(db_path: Path | str, *, start_date: date, password: str) -> dict[str, int]:
     """填充演示数据，并返回各表本轮新增记录数。"""
     if not password.strip():
         raise ValueError("请提供非空的演示账号密码")
+    db_path = Path(db_path)
+    _check_existing_schema(db_path)
     current_time = now()
     timestamp = format_iso(current_time)
     first_start = datetime.combine(start_date, DAY_START)
@@ -107,6 +125,7 @@ def seed_demo(db_path: Path, *, start_date: date, password: str) -> dict[str, in
 
     inserted = {"users": 0, "equipment": 0, "reservations": 0}
     with write_transaction(db_path) as conn:
+        _require_session_version(conn)
         admin_id, created = _ensure_user(conn, "admin", "演示管理员", password, "ADMIN")
         inserted["users"] += created
         member_ids = []

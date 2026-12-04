@@ -1,18 +1,67 @@
 """SQLite 演示数据验收。"""
 
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime
 
 import pytest
 
 from app.clock import frozen_clock
-from app.db import read_connection, write_transaction
+from app.db import SCHEMA_PATH, read_connection, write_transaction
 from app.security import verify_password
+from scripts import seed_demo as seed_demo_module
 from scripts.seed_demo import seed_demo
 
 
 NOW = datetime(2026, 12, 4, 9)
 FIRST_DAY = date(2026, 12, 5)
 PASSWORD = "local-demo-test-password"
+
+
+def _create_legacy_database(db_path, *, wal):
+    legacy_schema = "\n".join(
+        line for line in SCHEMA_PATH.read_text(encoding="utf-8").splitlines() if "session_version" not in line
+    )
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        if wal:
+            conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(legacy_schema)
+        conn.execute(
+            """
+            INSERT INTO users (username, display_name, password_hash, role, created_at)
+            VALUES ('existing-user', '已有用户', 'legacy-fixture', 'MEMBER', '2026-12-04T09:00:00+08:00')
+            """
+        )
+
+
+@pytest.mark.parametrize("wal", [False, True], ids=["rollback-journal", "wal"])
+def test_seed_rejects_legacy_database_before_changing_it(tmp_path, wal):
+    db_path = tmp_path / "旧演示库 #1.db"
+    _create_legacy_database(db_path, wal=wal)
+    original = db_path.read_bytes()
+
+    with frozen_clock(NOW), pytest.raises(ValueError, match=r"users\.session_version.*--db-path"):
+        seed_demo(db_path, start_date=FIRST_DAY, password=PASSWORD)
+
+    assert db_path.read_bytes() == original
+
+
+def test_seed_rechecks_schema_if_legacy_database_appears_after_preflight(tmp_path, monkeypatch):
+    db_path = tmp_path / "seed.db"
+    original_check = seed_demo_module._check_existing_schema
+
+    def initialize_legacy_after_check(path):
+        original_check(path)
+        _create_legacy_database(path, wal=True)
+
+    monkeypatch.setattr(seed_demo_module, "_check_existing_schema", initialize_legacy_after_check)
+    with frozen_clock(NOW), pytest.raises(ValueError, match=r"users\.session_version"):
+        seed_demo(db_path, start_date=FIRST_DAY, password=PASSWORD)
+
+    with read_connection(db_path) as conn:
+        assert [row[0] for row in conn.execute("SELECT username FROM users")] == ["existing-user"]
+        for table in ("equipment", "time_slots", "audit_logs"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
 def test_seed_creates_frozen_dataset_and_rerun_keeps_rows_and_audit(tmp_path):

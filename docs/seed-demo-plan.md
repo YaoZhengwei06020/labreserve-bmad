@@ -2,6 +2,8 @@
 
 数据按冻结的四表结构写入指定 SQLite 库。入口为 `python -m scripts.seed_demo --db-path <path> --start-date YYYY-MM-DD`，密码从 `LABRESERVE_DEMO_PASSWORD` 读取。见 [启动说明](../README.md)。
 
+如果已有演示库的 `users` 表缺少 `session_version`，脚本会在写入前退出，并提示用 `--db-path` 指定新库。原 SQLite 文件可留作备份。用新演示库启动应用时，将 `LABRESERVE_DB_PATH` 设为同一新路径。
+
 ## 数据生成规则
 
 | 数据 | 生成规则 |
