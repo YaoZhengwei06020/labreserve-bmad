@@ -181,33 +181,34 @@ async def get_authenticated_user(request: Request) -> dict[str, Any] | None:
     with both legacy int and SessionPayload tokens. Blocking SQLite reads run via threadpool
     so concurrent requests never stall the ASGI event loop.
     """
-    try:
-        from app.auth import deps as auth_deps  # type: ignore[attr-defined]
-    except ImportError:
-        auth_deps = None
+    db_path = _resolve_request_db_path(request)
+    if db_path is None:
+        try:
+            from app.auth import deps as auth_deps  # type: ignore[attr-defined]
+        except ImportError:
+            auth_deps = None
 
-    if auth_deps is not None and hasattr(auth_deps, "get_current_user"):
-        helper = auth_deps.get_current_user
-        if _can_call_with_request_only(helper):
-            try:
-                if inspect.iscoroutinefunction(helper):
-                    candidate = await helper(request)
-                else:
-                    candidate = await run_in_threadpool(helper, request)
-                    if inspect.isawaitable(candidate):
-                        candidate = await candidate
-            except HTTPException as exc:
-                if exc.status_code in (401, 403):
-                    return None
-                raise
-            return _normalize_user_candidate(candidate)
+        if auth_deps is not None and hasattr(auth_deps, "get_current_user"):
+            helper = auth_deps.get_current_user
+            if _can_call_with_request_only(helper):
+                try:
+                    if inspect.iscoroutinefunction(helper):
+                        candidate = await helper(request)
+                    else:
+                        candidate = await run_in_threadpool(helper, request)
+                        if inspect.isawaitable(candidate):
+                            candidate = await candidate
+                except HTTPException as exc:
+                    if exc.status_code in (401, 403):
+                        return None
+                    raise
+                return _normalize_user_candidate(candidate)
 
     token = request.cookies.get(SESSION_COOKIE_NAME, "")
     identity = resolve_session_identity(unsign_session(token))
     if identity is None:
         return None
     user_id, token_sv = identity
-    db_path = _resolve_request_db_path(request)
     return await run_in_threadpool(_load_active_session_user, user_id, token_sv, db_path=db_path)
 
 

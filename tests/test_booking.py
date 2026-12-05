@@ -645,13 +645,12 @@ def test_audit_failure_rolls_back_reservation_in_same_transaction(
     assert _count_slots_and_audits(db_path) == (0, 0)
 
 
-def test_unauthenticated_and_session_payload_compatibility(
+def test_unauthenticated_and_session_payload_guard_contract(
     client: TestClient,
     db_path: Path,
     seeded_lab: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify unauthenticated guards + compatibility with both int and SessionPayload unsign_session."""
+    """Verify unauthenticated guards and the production SessionPayload guard contract."""
     equip_id = seeded_lab["equip_a"]
     member_id = seeded_lab["member_id"]
 
@@ -681,18 +680,21 @@ def test_unauthenticated_and_session_payload_compatibility(
     assert resolve_session_identity(0) is None
     assert resolve_session_identity(DummyPayload(7, -1)) is None
 
-    # 4. Simulate legacy int return from unsign_session -> succeeds for active user
-    monkeypatch.setattr(booking_router_module, "unsign_session", lambda _tok: member_id)
-    client.cookies.set(SESSION_COOKIE_NAME, "legacy-int-token")
+    # 4. A valid signed session with the current database session_version succeeds.
+    _login_cookie(client, db_path, member_id)
     with frozen_clock(FIXED_NOW):
-        r_legacy = client.post(
+        r_valid_session = client.post(
             f"/equipment/{equip_id}/book",
             json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T11:00:00+08:00"},
         )
-    assert r_legacy.status_code == 200
+    assert r_valid_session.status_code == 200
 
-    # 5. Simulate mismatched session_version -> rejected (401)
-    monkeypatch.setattr(booking_router_module, "unsign_session", lambda _tok: DummyPayload(member_id, 999))
+    # 5. Incrementing the database generation invalidates the previously signed cookie.
+    with write_transaction(db_path) as conn:
+        conn.execute(
+            "UPDATE users SET session_version = session_version + 1 WHERE id = ?",
+            (member_id,),
+        )
     with frozen_clock(FIXED_NOW):
         r_revoked = client.post(
             f"/equipment/{equip_id}/book",
@@ -700,8 +702,8 @@ def test_unauthenticated_and_session_payload_compatibility(
         )
     assert r_revoked.status_code == 401
 
-    # 6. Disabled user (is_active=0) -> rejected both at router and service level
-    monkeypatch.setattr(booking_router_module, "unsign_session", lambda _tok: seeded_lab["inactive_id"])
+    # 6. Disabled user (is_active=0) -> rejected both at router and service level.
+    _login_cookie(client, db_path, seeded_lab["inactive_id"])
     with frozen_clock(FIXED_NOW):
         r_inactive = client.post(
             f"/equipment/{equip_id}/book",
@@ -865,13 +867,12 @@ def test_ssr_disabled_page_prefill_normalization_and_conflict_rerender(
     assert "保留用户输入" in conflict_html.text
 
 
-def test_payload_edge_cases_and_revoked_legacy_int_session(
+def test_payload_edge_cases_and_revoked_session_version(
     client: TestClient,
     db_path: Path,
     seeded_lab: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify non-dict JSON, unsupported Content-Type, duplicate form fields, control chars, and revoked legacy token."""
+    """Verify payload boundaries and that a session bump invalidates the prior signed token."""
     equip_id = seeded_lab["equip_a"]
     member_id = seeded_lab["member_id"]
     _login_cookie(client, db_path, member_id)
@@ -904,13 +905,12 @@ def test_payload_edge_cases_and_revoked_legacy_int_session(
     ) == (400, 400, 400, 400)
     assert _count_slots_and_audits(db_path) == (0, 0)
 
-    # Struct payload missing session_version must be rejected; legacy int after session_version bump must also fail
+    # Struct payload missing session_version must be rejected; a prior signed token must be revoked by a version bump.
     assert resolve_session_identity({"user_id": member_id, "session_version": None}) is None
+    _login_cookie(client, db_path, member_id)
     with write_transaction(db_path) as conn:
         conn.execute("UPDATE users SET session_version = 1 WHERE id = ?", (member_id,))
 
-    monkeypatch.setattr(booking_router_module, "unsign_session", lambda _tok: member_id)
-    client.cookies.set(SESSION_COOKIE_NAME, "legacy-int-after-logout")
     with frozen_clock(FIXED_NOW):
         r_after_logout = client.post(
             f"/equipment/{equip_id}/book",
@@ -967,8 +967,8 @@ def test_review_hardening_toctou_auth_deps_db_path_prefill_and_integrity_fallbac
         assert overflow_q.status_code == 200
 
     # 3. Epic 1 app.auth.deps.get_current_user delegation (missing is_active allowed, None/0 rejected, 5xx propagated)
-    fake_auth_pkg = types.ModuleType("app.auth")
-    fake_deps_mod = types.ModuleType("app.auth.deps")
+    from app.auth import deps as real_auth_deps
+    original_get_current_user = real_auth_deps.get_current_user
 
     class MinimalAuthUser:
         def __init__(self, uid: int, *, include_active: bool = False, active_val: object = 1) -> None:
@@ -979,16 +979,21 @@ def test_review_hardening_toctou_auth_deps_db_path_prefill_and_integrity_fallbac
             if include_active:
                 self.is_active = active_val
 
-    fake_deps_mod.get_current_user = lambda _req: MinimalAuthUser(member_id, include_active=False)  # type: ignore[attr-defined]
-    fake_auth_pkg.deps = fake_deps_mod  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "app.auth", fake_auth_pkg)
-    monkeypatch.setitem(sys.modules, "app.auth.deps", fake_deps_mod)
+    monkeypatch.setattr(
+        real_auth_deps,
+        "get_current_user",
+        lambda _req: MinimalAuthUser(member_id, include_active=False),
+    )
 
     with frozen_clock(FIXED_NOW):
         delegated_ok = client.get(f"/equipment/{equip_id}/book")
         assert delegated_ok.status_code == 200
 
-        fake_deps_mod.get_current_user = lambda _req: MinimalAuthUser(member_id, include_active=True, active_val=None)  # type: ignore[attr-defined]
+        monkeypatch.setattr(
+            real_auth_deps,
+            "get_current_user",
+            lambda _req: MinimalAuthUser(member_id, include_active=True, active_val=None),
+        )
         delegated_none = client.post(
             f"/equipment/{equip_id}/book",
             json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T11:00:00+08:00"},
@@ -998,17 +1003,16 @@ def test_review_hardening_toctou_auth_deps_db_path_prefill_and_integrity_fallbac
         def _raise_401(_req: object) -> None:
             raise HTTPException(status_code=401, detail="unauth")
 
-        fake_deps_mod.get_current_user = _raise_401  # type: ignore[attr-defined]
+        monkeypatch.setattr(real_auth_deps, "get_current_user", _raise_401)
         assert client.get(f"/equipment/{equip_id}/book", follow_redirects=False).status_code == 302
 
         def _raise_503(_req: object) -> None:
             raise HTTPException(status_code=503, detail="maintenance")
 
-        fake_deps_mod.get_current_user = _raise_503  # type: ignore[attr-defined]
+        monkeypatch.setattr(real_auth_deps, "get_current_user", _raise_503)
         assert client.get(f"/equipment/{equip_id}/book").status_code == 503
 
-    monkeypatch.delitem(sys.modules, "app.auth.deps")
-    monkeypatch.delitem(sys.modules, "app.auth")
+    monkeypatch.setattr(real_auth_deps, "get_current_user", original_get_current_user)
 
     # 4. request.app.state.db_path override (architecture.md §5)
     alt_db = tmp_path / "alt_state.db"

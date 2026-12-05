@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}{% if equipment %}{{ equipment.name }} ({{ equipment.code }}){% else %}{{ not_found_title or '设备不存在' }}{% endif %} - LabReserve{% endblock %}
+
+{% block content %}
+{% if equipment %}
+<section class="card">
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px;">
+    <div>
+      <h1 style="margin: 0; font-size: 1.4rem;">{{ equipment.name }}（<code>{{ equipment.code }}</code>）</h1>
+    </div>
+    {% if equipment.status == 'AVAILABLE' %}
+    <span class="badge badge-available">可用 (AVAILABLE)</span>
+    {% else %}
+    <span class="badge badge-disabled">已停用 (DISABLED)</span>
+    {% endif %}
+  </div>
+
+  <table class="table" style="margin-bottom: 16px;">
+    <tbody>
+      <tr>
+        <th style="width: 160px;">设备编号</th>
+        <td><code>{{ equipment.code }}</code></td>
+      </tr>
+      <tr>
+        <th>存放位置</th>
+        <td>{{ equipment.location or '未标注' }}</td>
+      </tr>
+      <tr>
+        <th>设备说明</th>
+        <td>{{ equipment.description or '暂无详细说明' }}</td>
+      </tr>
+      <tr>
+        <th>未来有效占用</th>
+        <td>
+          <strong>{{ equipment.future_active_count }}</strong> 条
+          <span style="color: var(--muted); font-size: 0.88rem;">
+            （成员预约 {{ equipment.future_reservation_count }} 条 / 维护窗口 {{ equipment.future_maintenance_count }} 条）
+          </span>
+        </td>
+      </tr>
+      <tr>
+        <th>档案更新时间</th>
+        <td><code>{{ equipment.updated_at }}</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  {% if equipment.status == 'DISABLED' and equipment.future_active_count > 0 %}
+  <div class="alert alert-error" role="status">
+    提示：当前设备已停用，仍保留 <strong>{{ equipment.future_active_count }}</strong> 条未来有效占用未被自动取消；停用期间拒绝新增预约与维护。
+  </div>
+  {% endif %}
+
+  <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+    <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
+    <a class="btn btn-secondary" href="/equipment/{{ equipment.id }}/schedule">查看设备日程</a>
+    {% if equipment.status == 'AVAILABLE' %}
+    <a class="btn" href="/equipment/{{ equipment.id }}/book">申请预约</a>
+    {% endif %}
+    {% if current_user and current_user.role == 'ADMIN' %}
+    <a class="btn btn-secondary" href="/equipment/{{ equipment.id }}/edit">编辑设备档案</a>
+    {% endif %}
+  </div>
+</section>
+{% else %}
+<section class="card">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">{{ not_found_title or '设备不存在' }}</h1>
+  <p style="color: var(--muted);">{{ error or '您访问的共享设备不存在或无权操作。' }}</p>
+  <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
+</section>
+{% endif %}
+{% endblock %}

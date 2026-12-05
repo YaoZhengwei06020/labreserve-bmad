@@ -25,7 +25,7 @@
   - 结构化压测指标：[lhw-us09-nfr01.json](../../test-reports/lhw-us09-nfr01.json)
   - JUnit XML 报告：[lhw-us09-nfr01.xml](../../test-reports/lhw-us09-nfr01.xml)（并发专项 `5 passed`）· [lhw-us09.xml](../../test-reports/lhw-us09.xml)（全仓回归 `79 passed, 1 skipped`）
 - **人机决策与追踪更新**：
-  - `decision-log.md` 新增 `D-012`（修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽，同步验证 `D-006`/`D-007`）
+  - `decision-log.md` 新增 `D-015`（合入 PR #6~#9 的 `D-012`~`D-014` 后顺延编号；修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽，同步验证 `D-006`/`D-007`）
   - 同步更新 `docs/traceability.md`（`FR-10`、`NFR-01` 置为 `review`）与 `_bmad-output/implementation-artifacts/sprint-status.yaml`（`US-09` / `3-3-concurrent-reservation` 置为 `review`）
 
 ## 2. 对照罗永煌 Sprint 1 待复核清单（US-09）自检结果
@@ -39,4 +39,4 @@
 ## 3. 人机协作小结（供 `README.docx` 汇总）
 
 - **BMAD 与智能体帮助点**：`bmad-build` 的 `blind-hunter` 静态盲审在高并发与边界场景下发挥显著价值，精准识别出 `9999-12-31T23:00:00Z` 时区换算触发 `OverflowError`、排队等待 `BEGIN IMMEDIATE` 写锁期间并发退出登录的 `session_version` TOCTOU 窗口、`LABRESERVE_NFR01_ROUNDS >= 37` 时小时溢出，以及无效正整数设备 ID 在 JSON 与 SSR 下的 `400`/`404` 差异。
-- **人类与工程纠偏点**：① 识别出在 `async def` 路由中直接同步调用 SQLite 写事务会阻塞单 ASGI 事件循环并造成协程级串行，同时发现 `uq_time_slots_active_exact` 部分唯一索引可能掩盖仅测完全相同时段时的区间锁缺陷，遂采用 `run_in_threadpool` 调度 + 20 独立客户端 + 10 种含公共核心 `[11:00, 11:30)` 的异构重叠区间压测（记录为 `D-012`）；② 严格遵守 `RULE-10` 模块边界拒绝修改冻结公共层 `app/db.py` 与 `pytest.ini`，保持多人并行分支零冲突。
+- **人类与工程纠偏点**：① 识别出在 `async def` 路由中直接同步调用 SQLite 写事务会阻塞单 ASGI 事件循环并造成协程级串行，同时发现 `uq_time_slots_active_exact` 部分唯一索引可能掩盖仅测完全相同时段时的区间锁缺陷，遂采用 `run_in_threadpool` 调度 + 20 独立客户端 + 10 种含公共核心 `[11:00, 11:30)` 的异构重叠区间压测（记录为 `D-015`）；② 严格遵守 `RULE-10` 模块边界拒绝修改冻结公共层 `app/db.py` 与 `pytest.ini`，保持多人并行分支零冲突。
