@@ -30,13 +30,19 @@ _SUBSECOND_ISO_DATETIME_RE = re.compile(
 
 
 class BookingError(Exception):
-    """Base domain exception carrying an explicit HTTP status code."""
+    """Base domain exception carrying an explicit HTTP status code and optional equipment snapshot."""
 
     status_code: int = 400
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        equipment: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
+        self.equipment = equipment
 
 
 class BookingValidationError(BookingError):
@@ -68,6 +74,16 @@ class SlotConflictError(BookingError):
 
     status_code = 409
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        equipment: dict[str, Any] | None = None,
+        conflict_slot: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message, equipment=equipment)
+        self.conflict_slot = conflict_slot
+
 
 def parse_booking_datetime(raw: object, *, field_label: str) -> datetime:
     """Parse an input datetime string with explicit date+time into Asia/Shanghai (+08:00)."""
@@ -87,9 +103,10 @@ def parse_booking_datetime(raw: object, *, field_label: str) -> datetime:
             f"{candidate[:-1]}+00:00" if candidate.endswith(("Z", "z")) else candidate
         )
         parsed = parse_iso(normalized_candidate)
-    except ValueError as exc:
+        shanghai_dt = to_shanghai(parsed)
+    except (ValueError, OverflowError) as exc:
         raise BookingValidationError(f"{field_label}不是合法的日期时间") from exc
-    return to_shanghai(parsed)
+    return shanghai_dt
 
 
 def validate_purpose(raw: object) -> str:
@@ -205,6 +222,41 @@ def window_bounds_datetime_local(current_time: datetime | None = None) -> tuple[
     return min_dt.strftime("%Y-%m-%dT%H:%M"), max_dt.strftime("%Y-%m-%dT%H:%M")
 
 
+def booking_input_bounds_datetime_local(current_time: datetime | None = None) -> dict[str, str]:
+    """Return start/end min/max HTML datetime-local bounds accounting for MIN_BOOKING_MINUTES."""
+    min_str, max_str = window_bounds_datetime_local(current_time)
+    min_dt = datetime.strptime(min_str, "%Y-%m-%dT%H:%M")
+    max_dt = datetime.strptime(max_str, "%Y-%m-%dT%H:%M")
+    max_start_dt = max(min_dt, max_dt - timedelta(minutes=MIN_BOOKING_MINUTES))
+    min_end_dt = min(max_dt, min_dt + timedelta(minutes=MIN_BOOKING_MINUTES))
+    return {
+        "min_start": min_str,
+        "max_start": max_start_dt.strftime("%Y-%m-%dT%H:%M"),
+        "min_end": min_end_dt.strftime("%Y-%m-%dT%H:%M"),
+        "max_end": max_str,
+    }
+
+
+def _raise_slot_conflict(
+    conflict_row: sqlite3.Row | dict[str, Any],
+    *,
+    equipment_snapshot: dict[str, Any],
+) -> None:
+    conflict_snapshot = dict(conflict_row)
+    conflict_range = f"{conflict_snapshot['start_time']} 至 {conflict_snapshot['end_time']}"
+    if conflict_snapshot["slot_type"] == "MAINTENANCE":
+        raise SlotConflictError(
+            f"所选时段处于设备维护窗口（{conflict_range}）内，暂不可预约",
+            equipment=equipment_snapshot,
+            conflict_slot=conflict_snapshot,
+        )
+    raise SlotConflictError(
+        f"所选时段已被其他有效预约（{conflict_range}）占用，请更换空闲时段",
+        equipment=equipment_snapshot,
+        conflict_slot=conflict_snapshot,
+    )
+
+
 def create_reservation(
     *,
     equipment_id: int,
@@ -212,6 +264,7 @@ def create_reservation(
     start_time: object,
     end_time: object,
     purpose: object = "",
+    expected_session_version: int | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Atomically validate and create an ACTIVE reservation plus audit log (RULE-01, RULE-02, RULE-03, RULE-07).
@@ -223,6 +276,12 @@ def create_reservation(
         raise EquipmentNotFoundError("设备不存在")
     if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
         raise BookingValidationError("无效的预约用户身份")
+    if expected_session_version is not None and (
+        not isinstance(expected_session_version, int)
+        or isinstance(expected_session_version, bool)
+        or expected_session_version < 0
+    ):
+        raise BookingAuthError("登录会话已失效，请重新登录")
 
     # Validate all clock-independent rules before acquiring SQLite BEGIN IMMEDIATE write lock
     # so malformed timestamps, invalid granularity, or invalid durations never contend on writes.
@@ -231,11 +290,14 @@ def create_reservation(
 
     with write_transaction(db_path) as conn:
         actor = conn.execute(
-            "SELECT id, is_active FROM users WHERE id = ?",
+            "SELECT * FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
         if actor is None or int(actor["is_active"]) != 1:
             raise BookingAuthError("当前登录账号不存在或已被禁用")
+        if expected_session_version is not None and "session_version" in actor.keys():
+            if int(actor["session_version"]) != expected_session_version:
+                raise BookingAuthError("登录会话已失效，请重新登录")
 
         equipment_row = conn.execute(
             """
@@ -247,18 +309,25 @@ def create_reservation(
         ).fetchone()
         if equipment_row is None:
             raise EquipmentNotFoundError("设备不存在")
+        equipment_snapshot = dict(equipment_row)
 
         current_now = now()
         if start_dt <= current_now:
-            raise BookingValidationError("预约开始时间必须晚于当前北京时间（不可预约过去或当前已开始时段）")
+            raise BookingValidationError(
+                "预约开始时间必须晚于当前北京时间（不可预约过去或当前已开始时段）",
+                equipment=equipment_snapshot,
+            )
         if end_dt > current_now + timedelta(days=MAX_ADVANCE_DAYS):
-            raise BookingValidationError(f"预约结束时间不得超过当前北京时间起 {MAX_ADVANCE_DAYS} 天")
+            raise BookingValidationError(
+                f"预约结束时间不得超过当前北京时间起 {MAX_ADVANCE_DAYS} 天",
+                equipment=equipment_snapshot,
+            )
 
         start_iso = format_iso(start_dt)
         end_iso = format_iso(end_dt)
 
-        if equipment_row["status"] != "AVAILABLE":
-            raise EquipmentDisabledError("设备已停用，暂不可预约")
+        if equipment_snapshot["status"] != "AVAILABLE":
+            raise EquipmentDisabledError("设备已停用，暂不可预约", equipment=equipment_snapshot)
 
         # Strict half-open interval overlap check [start_time, end_time) per RULE-03:
         # Adjacent intervals (e.g. [10:00, 11:00) and [11:00, 12:00)) do NOT match.
@@ -270,14 +339,13 @@ def create_reservation(
               AND status = 'ACTIVE'
               AND start_time < ?
               AND end_time > ?
+            ORDER BY start_time ASC, id ASC
             LIMIT 1
             """,
             (equipment_id, end_iso, start_iso),
         ).fetchone()
         if conflict is not None:
-            if conflict["slot_type"] == "MAINTENANCE":
-                raise SlotConflictError("所选时段处于设备维护窗口内，暂不可预约")
-            raise SlotConflictError("所选时段已被其他有效预约占用，请更换空闲时段")
+            _raise_slot_conflict(conflict, equipment_snapshot=equipment_snapshot)
 
         created_iso = format_iso(current_now)
         try:
@@ -292,7 +360,25 @@ def create_reservation(
             )
         except sqlite3.IntegrityError as exc:
             if "uq_time_slots_active_exact" in str(exc) or "UNIQUE constraint failed: time_slots" in str(exc):
-                raise SlotConflictError("所选时段已被占用，请更换空闲时段") from exc
+                exact_conflict = conn.execute(
+                    """
+                    SELECT id, slot_type, start_time, end_time
+                    FROM time_slots
+                    WHERE equipment_id = ?
+                      AND status = 'ACTIVE'
+                      AND start_time < ?
+                      AND end_time > ?
+                    ORDER BY start_time ASC, id ASC
+                    LIMIT 1
+                    """,
+                    (equipment_id, end_iso, start_iso),
+                ).fetchone()
+                if exact_conflict is not None:
+                    _raise_slot_conflict(exact_conflict, equipment_snapshot=equipment_snapshot)
+                raise SlotConflictError(
+                    "所选时段已被占用，请更换空闲时段",
+                    equipment=equipment_snapshot,
+                ) from exc
             raise
 
         slot_id = int(cursor.lastrowid)
@@ -306,7 +392,6 @@ def create_reservation(
             target_id=slot_id,
             reason=audit_reason,
         )
-        equipment_snapshot = dict(equipment_row)
 
     return {
         "id": slot_id,

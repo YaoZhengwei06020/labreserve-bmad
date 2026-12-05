@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **14 / 15** 条；其中**否决或实质修改 AI 建议** **14 / 5** 条。
+> **当前进度**：正式记录 **15 / 15** 条；其中**否决或实质修改 AI 建议** **15 / 5** 条。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -151,3 +151,12 @@
 - **判断与依据**：**修改**。依据 `ADR-005`、`RULE-05`、`US-02` 公开接口及实际生产调用链：`booking.router.get_authenticated_user()` 已优先委托 `app.auth.deps.get_current_user()`，而后者统一使用 `app.security.unsign_session()` 的真实 `SessionPayload` 并回查 `session_version`。继续 monkeypatch 预约模块内部函数会绕过正式守卫，测试可通过但生产路径未被覆盖，属于假阳性；仅保留对独立兼容函数返回类型的纯单元断言，集成测试改用真实签名 Token、真实数据库代次与禁用状态。
 - **结果**：新增 `app/auth/deps.py` 的 `get_current_user`、`require_user`、`require_admin`；扩展 `tests/test_auth.py` 到 17 项；调整 `tests/test_booking.py` 的两条鉴权回归，使其通过真实 `SessionPayload` Token 验证有效会话、代次吊销和禁用账号。
 - **事后验证**：认证与预约联合回归 60 项通过；与已合入的 US-04/US-05 设备模块整合后，全量 `pytest` 97 项中 96 passed、1 skipped、0 failed，唯一跳过项为等待设备日程路由的 NFR-02 性能测试；PR #8 经姚政伟批准后以 merge commit `a1642f5` 合入。
+
+## D-015  2026-12-05  修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽
+
+- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **触发**：`bmad-build` 第 1 轮（Story：`US-09` `3-3-concurrent-reservation` · `NFR-01`）
+- **智能体的建议**：AI 默认实现直接在 `async def submit_booking` 协程内同步调用 `create_reservation()` 与 `read_connection()`，在 SSR `409` 冲突分支二次调用 `get_equipment_for_booking()` 重开读连接；且默认压测方案建议由 20 个线程共享同一个 `TestClient` 实例与同一账号会话，仅重复提交完全相同的 `[10:00, 12:00)` 参数完成 5 轮测试，理由是代码最少即可跑通 `1` 成功 + `19` 个 `409` 断言。
+- **判断与依据**：**否决 / 修改**。依据 `FR-10`、`BR-05`、`NFR-01`、`ADR-002`、`ADR-003`、`ADR-004`、`RULE-01`、`RULE-03` 与表结构约束（`app/schema.sql`）：① 在 FastAPI `async def` 路由内直接同步执行 SQLite `BEGIN IMMEDIATE` 会阻塞单 ASGI 事件循环并在协程层串行化调用，且 SSR `409` 分支在事务外重查设备会在 20 线程冲突风暴下凭空放大 19 次多余连接竞争；② 多线程共享单个 `TestClient` 会共用同一个 `CookieJar` 与客户端状态，无法真实模拟 20 名独立登录成员同时发包；③ `time_slots` 表建有 `uq_time_slots_active_exact UNIQUE(equipment_id, start_time, end_time) WHERE status = 'ACTIVE'` 部分唯一索引，若压测仅发送完全相同的 `(start_time, end_time)`，即使区间重叠锁逻辑在部分重叠场景失效也会被唯一索引兜底掩盖（假阳性）。因此修改为：在 `app/booking/router.py` 通过 `run_in_threadpool` 将同步 SQLite 读写卸载至工作线程池，在 `BookingError`/`SlotConflictError` 携带事务内 `equipment` 与冲突区间快照消除 `409` 二次读库；在 `tests/test_nfr_concurrency.py` 使用真实磁盘 WAL 文件、20 个独立账号与 20 个独立 `TestClient` + `Barrier(20)`，同时覆盖连续 5 轮完全相同时段抢占、连续 5 轮含公共核心 `[11:00, 11:30)` 的 10 种异构区间两两重叠抢占、维护窗口并发拦截与取消释放重抢、以及单 ASGI 事件循环 20 协程并发验证。
+- **结果**：基于分支 `feat/us09-concurrent-reservation`（状态流转提交 `8930145`）完善 `app/booking/service.py`、`app/booking/router.py` 与 `app/templates/booking/create.html`（含锁内 `session_version` TOCTOU 复核与时区溢出防护）；扩充 `tests/test_booking.py`（补齐 `RESERVATION` × `MAINTENANCE` 全部 2×5 种重叠笛卡尔组合、取消释放重约及盲审加固边界，共 51 项用例）；新增 `tests/test_nfr_concurrency.py`（5 项并发压测套件）并归档实测证据 `docs/evidence/test-reports/lhw-us09-nfr01.json`、`lhw-us09-nfr01-report.md`、`lhw-us09-nfr01.xml` 及全仓报告 `lhw-us09.xml`。
+- **事后验证**：与 `origin/main`（已合入 `US-01`、`US-02`、`US-04`、`US-05`）集成后全仓 `pytest` 与连续多轮 20 并发压测 100% 通过（每轮严格 `1` 次 `HTTP 200`、`19` 次 `HTTP 409`、`0` 次 `500` 或 `database is locked`，表单与 JSON 双通道均有胜出记录，库内有效记录与 `CREATE_RESERVATION` 审计严格 1:1），同时闭环验证了架构决策 `D-006` 与 `D-007`。

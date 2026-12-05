@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_IN_PROGRESS`（`US-01`、`US-02`、`US-04`、`US-05` 已完成评审并合入 `main`；`US-08` 处于 `review`，`US-09` 并行推进中）。
+> **当前状态**：`SPRINT_1_IN_PROGRESS`（`US-01`、`US-02`、`US-04`、`US-05` 已完成评审并合入 `main`；`US-08`、`US-09` 已完成实现与 20 线程并发压测处于 `review`）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
@@ -15,7 +15,7 @@
 | FR-07 | 查看单设备预约与维护日程 | ADR-001, ADR-003 | US-07 | `tests/test_booking.py`（待实现） | pending |
 | FR-08 | 提交合法时段预约 | ADR-003, ADR-004 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（43 项通过，[测试报告](evidence/test-reports/lhw-us08.xml)） | review |
 | FR-09 | 预约时长与提前量规则校验 | ADR-003 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（参数化边界全覆盖，[测试报告](evidence/test-reports/lhw-us08.xml)） | review |
-| FR-10 | 并发冲突检测与原子锁定保护 | ADR-002, ADR-003, ADR-004 | US-09 | `tests/test_nfr_concurrency.py`（待实现） | pending |
+| FR-10 | 并发冲突检测与原子锁定保护 | ADR-002, ADR-003, ADR-004 | US-09 | [tests/test_booking.py](../tests/test_booking.py)（预约/维护 2×5 重叠与取消重约）· [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py)（[实测报告](evidence/test-reports/lhw-us09-nfr01-report.md)，[XML](evidence/test-reports/lhw-us09.xml)） | review |
 | FR-11 | 查看个人预约与开始前自主取消 | ADR-003, ADR-004, ADR-006 | US-10 | [验收矩阵草案](us-10-acceptance-draft.md)，`tests/test_governance.py` 待接入 | pending |
 | FR-12 | 管理员设置/取消设备维护时段（实验 A：X） | ADR-003, ADR-004, ADR-006 | US-11 | `tests/test_governance.py`（待实现） | pending |
 | FR-13 | 管理员全量筛选、异常取消与审计（实验 A：Y） | ADR-005, ADR-006 | US-12 | `tests/test_governance.py`（待实现） | pending |
@@ -24,6 +24,6 @@
 
 | NFR 编号 | 量化指标 | 关联 ADR | 自动化验证脚本 | 实测证据路径 | 验收状态 |
 | --- | --- | --- | --- | --- | --- |
-| NFR-01 | 20 线程并发抢同一时段：仅 1 成功、19 返回 409、0 锁死 500 | ADR-002, ADR-003, ADR-004 | `tests/test_nfr_concurrency.py` | `docs/evidence/test-reports/` | pending |
+| NFR-01 | 20 线程并发抢同一时段：仅 1 成功、19 返回 409、0 锁死 500 | ADR-002, ADR-003, ADR-004 | [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py) | [实测报告](evidence/test-reports/lhw-us09-nfr01-report.md) · [JSON 指标](evidence/test-reports/lhw-us09-nfr01.json) · [XML](evidence/test-reports/lhw-us09.xml) | review |
 | NFR-02 | 50 用户 / 30 设备 / 1000 预约下，目录与日程 P95 ≤ 300ms | ADR-001, ADR-002 | [测量框架测试](../tests/test_nfr_performance.py)，[SQLite 数据与真实页面测量入口](seed-demo-plan.md)已接入，待正式路由 | `docs/evidence/test-reports/` | pending |
 | NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | `tests/test_auth.py` | 认证部分已由 US-01/US-02 覆盖；待 Epic 2/3/4 路由接入后执行全站回归 | review |
