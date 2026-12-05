@@ -83,6 +83,6 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity | Gemini 4 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/YaoZhengwei-Phase1-2/`、`YaoZhengwei-Phase3/`、`YaoZhengwei-US04-05/` |
 | 郑焰 | Epic 1（US-01~03） | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/`、`ZhengYan-US01/`、`ZhengYan-US02/` |
 | 刘昊文 | Epic 3（US-07~09） | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/`、`LiuHaowen-US08/` |
-| 罗永煌 | Epic 4（US-10~12）与实验 A | Codex | 待本人补充 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LuoYonghuang-Sprint1-preparation/`、`LuoYonghuang-Sprint1-seed-demo/` |
+| 罗永煌 | Epic 4（US-10~12）与实验 A | Codex | GPT-6.2 Sol | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LuoYonghuang-Sprint1-preparation/`、`LuoYonghuang-Sprint1-seed-demo/` |
 
 > 说明：所有 AI 生成内容均须经人类成员评审、测试与验证后方可合入 `main`；未发生的评审、测试或实验结果一律不提前预填。
