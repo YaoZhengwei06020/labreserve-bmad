@@ -6,6 +6,7 @@
 - **模型版本**：GPT-5
 - **BMAD 版本**：6.12.1
 - **分支**：`feat/us02-role-access`
+- **PR**：`#8`（姚政伟 Approve，merge commit `a1642f5`）
 
 ## 实现范围
 
@@ -32,6 +33,6 @@
 
 ## 局限与后续
 
-- 本 PR 基于 US-01 分支，待 PR #7 合入后需 rebase 到最新 `main`。
+- 已完成从 US-01 堆叠分支到最新 `main` 的 rebase，并由 PR #8 合入 `main`。
 - Epic 2/3/4 合入后仍需将统一依赖挂载到全部业务路由，完成 NFR-03 全站验收。
 - 当前线程未将项目级 `.agents/skills/bmad-build` 注册为 Codex Skill；本记录如实标记为按项目 BMAD 约束执行的独立 US-02 会话。
