@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **14 / 15** 条；其中**否决或实质修改 AI 建议** **14 / 5** 条。
+> **当前进度**：正式记录 **15 / 15** 条；其中**否决或实质修改 AI 建议** **15 / 5** 条。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -151,3 +151,12 @@
 - **判断与依据**：**修改**。依据 `ADR-005`、`RULE-05`、`US-02` 公开接口及实际生产调用链：`booking.router.get_authenticated_user()` 已优先委托 `app.auth.deps.get_current_user()`，而后者统一使用 `app.security.unsign_session()` 的真实 `SessionPayload` 并回查 `session_version`。继续 monkeypatch 预约模块内部函数会绕过正式守卫，测试可通过但生产路径未被覆盖，属于假阳性；仅保留对独立兼容函数返回类型的纯单元断言，集成测试改用真实签名 Token、真实数据库代次与禁用状态。
 - **结果**：新增 `app/auth/deps.py` 的 `get_current_user`、`require_user`、`require_admin`；扩展 `tests/test_auth.py` 到 17 项；调整 `tests/test_booking.py` 的两条鉴权回归，使其通过真实 `SessionPayload` Token 验证有效会话、代次吊销和禁用账号。
 - **事后验证**：认证与预约联合回归 60 项通过；与已合入的 US-04/US-05 设备模块整合后，全量 `pytest` 97 项中 96 passed、1 skipped、0 failed，唯一跳过项为等待设备日程路由的 NFR-02 性能测试；PR #8 经姚政伟批准后以 merge commit `a1642f5` 合入。
+
+## D-015  2026-12-06  否决盲目切换（toggle）启停接口与重复审计写入，采用显式目标状态、幂等空转保护与事件循环解耦
+
+- **参与者**：姚政伟（复核：郑焰，待确认）
+- **触发**：`bmad-build`（Story：`US-06` `2-3-equipment-availability`）
+- **智能体的建议**：AI 默认按常见管理后台习惯建议提供布尔翻转式 `toggle` 启停接口（读取当前状态后直接取反），每次 `POST /equipment/{id}/status` 无论设备是否已处于目标状态均执行 `UPDATE` 并追加一条审计日志，同时在 `async def` 路由内直接同步调用 SQLite 写事务，并在未登录 `POST` 时按默认路径重定向至 `/login?next=/equipment/{id}/status`。
+- **判断与依据**：**否决 / 修改**。依据 `FR-06`、`BR-06`、`BR-08`、`ADR-004`、`ADR-006`、`RULE-01`、`RULE-04`、`RULE-07`、`RULE-08`：① 盲目翻转在管理员双击按钮或双标签页重复点击“停用设备”时会将刚停用的设备意外重新启用，存在误操作风险；必须强制显式传入目标状态 `status ∈ {AVAILABLE, DISABLED}`，并在 `write_transaction()` 的 `BEGIN IMMEDIATE` 锁内校验幂等——当现态已等于目标态时直接成功返回（`changed=false`），保留原 `updated_at` 且**禁止新增重复审计日志**；② 停用事务严禁触碰 `time_slots` 表（`RULE-04`），确保未来有效预约与维护 100% 保留、历史 `CANCELLED` 记录在重新启用后永不复活，同时在详情页无论未来占用为 `> 0` 还是 `0` 均明确呈现停用警告与保留条数；③ 通过 `starlette.concurrency.run_in_threadpool` 将 `BEGIN IMMEDIATE` 写事务移出 ASGI 事件循环，避免停用设备与并发预约争用 SQLite 写锁时阻塞事件循环；④ 未登录 `POST /equipment/{id}/status` 将 `next` 归一为 `GET` 可达的 `/equipment/{id}`（非法 ID 归一为 `/equipment`），防止登录后重定向触发 `HTTP 405`。
+- **结果**：在 `app/equipment/service.py` 新增 `validate_status_change()`、复用 `_count_future_active_slots()` 并实现 `set_equipment_status()`；在 `app/equipment/router.py` 新增兼容 HTML 表单与 JSON 的 `POST /equipment/{id}/status`；在 `app/templates/equipment/detail.html` 增加管理员显式目标状态表单与全覆盖停用提示；在 `tests/test_equipment.py` 新增 6 项 `US-06` 验收、跨模块 `409` 预约阻断、幂等防重复审计与原子回滚回归用例。
+- **事后验证**：全量 `pytest` 共 **104 passed, 1 skipped, 0 failed**（`tests/test_equipment.py` 19 项全部通过，唯一跳过项仍为等待 `US-07` 日程路由的 `NFR-02` 真实页测试），生成脱敏测试报告 `docs/evidence/test-reports/yzw-us06.xml`；待郑焰交叉复核确认。（备注：若并行 PR #10 先行合入使用 `D-015`，本条在合入冲突解决时顺延为 `D-016`。）
