@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}登录 · LabReserve{% endblock %}
+
+{% block content %}
+<div class="card">
+  <h1>登录 LabReserve</h1>
+  <p>使用实验室分配的账号登录，预约共享设备。</p>
+  <form method="post" action="/login">
+    {% if next_url %}
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {% endif %}
+    <div class="form-group">
+      <label for="username">用户名</label>
+      <input id="username" name="username" type="text" autocomplete="username" required autofocus>
+    </div>
+    <div class="form-group">
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn">登录</button>
+  </form>
+</div>
+{% endblock %}
