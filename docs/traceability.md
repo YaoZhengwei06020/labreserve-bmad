@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_IN_PROGRESS`（`US-01`、`US-02`、`US-04`、`US-05` 已完成评审并合入 `main`；`US-08` 处于 `review`，其余 Sprint 1 Story 并行推进中）。
+> **当前状态**：`SPRINT_1_IN_PROGRESS`（`US-01`、`US-02`、`US-04`、`US-05` 已完成评审并合入 `main`；`US-08` 处于 `review`，`US-09` 并行推进中）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
