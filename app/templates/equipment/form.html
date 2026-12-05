@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}{% if mode == 'edit' %}编辑设备 · {{ equipment.code }}{% else %}新增共享设备{% endif %} - LabReserve{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1 style="margin-top: 0; font-size: 1.35rem;">
+    {% if mode == 'edit' %}编辑共享设备档案（{{ equipment.code }}）{% else %}新增共享设备{% endif %}
+  </h1>
+  <p style="margin-top: 0; color: var(--muted); font-size: 0.9rem;">
+    {% if mode == 'edit' %}
+    修改设备编号、名称、存放位置与说明，并同步写入审计日志；设备启用/停用状态由专用启停接口独立管理，无法通过本表单更改。
+    {% else %}
+    新增设备默认处于可用（<code>AVAILABLE</code>）状态，设备编号须全局唯一，保存时自动写入 <code>CREATE_EQUIPMENT</code> 审计日志。
+    {% endif %}
+  </p>
+
+  <form method="post" action="{{ action_url }}">
+    <div class="form-group">
+      <label for="code">设备编号（必填，全局唯一）</label>
+      <input id="code" name="code" type="text" maxlength="64" value="{{ form_values.code }}" required placeholder="如 E001">
+    </div>
+
+    <div class="form-group">
+      <label for="name">设备名称（必填）</label>
+      <input id="name" name="name" type="text" maxlength="120" value="{{ form_values.name }}" required placeholder="如 荧光显微镜">
+    </div>
+
+    <div class="form-group">
+      <label for="location">存放位置（选填）</label>
+      <input id="location" name="location" type="text" maxlength="120" value="{{ form_values.location }}" placeholder="如 科研楼 302 光学区">
+    </div>
+
+    <div class="form-group">
+      <label for="description">设备规格与使用说明（选填）</label>
+      <textarea id="description" name="description" rows="4" maxlength="1000" placeholder="填写型号、关键参数、使用前培训要求等">{{ form_values.description }}</textarea>
+    </div>
+
+    <div style="display: flex; gap: 10px;">
+      <button type="submit" class="btn">{% if mode == 'edit' %}保存修改{% else %}创建设备{% endif %}</button>
+      {% if mode == 'edit' and equipment %}
+      <a class="btn btn-secondary" href="/equipment/{{ equipment.id }}">取消返回</a>
+      {% else %}
+      <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

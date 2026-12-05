@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}共享设备目录 - LabReserve{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+    <div>
+      <h1 style="margin: 0; font-size: 1.4rem;">实验室共享设备目录</h1>
+      <p style="margin: 4px 0 0; color: var(--muted); font-size: 0.9rem;">
+        查看实验室仪器状态、存放位置，并进入设备详情、日程或预约页面。
+      </p>
+    </div>
+    {% if current_user and current_user.role == 'ADMIN' %}
+    <a class="btn" href="/equipment/new">+ 新增设备</a>
+    {% endif %}
+  </div>
+
+  <form method="get" action="/equipment" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+    <div class="form-group" style="margin-bottom: 0; flex: 1 1 220px;">
+      <label for="q">关键字搜索（编号 / 名称 / 位置）</label>
+      <input id="q" name="q" type="text" value="{{ search_query }}" placeholder="输入设备编号、名称或存放位置">
+    </div>
+    <div class="form-group" style="margin-bottom: 0; flex: 0 0 180px;">
+      <label for="status">设备状态</label>
+      <select id="status" name="status">
+        <option value="" {% if not selected_status %}selected{% endif %}>全部状态</option>
+        <option value="AVAILABLE" {% if selected_status == 'AVAILABLE' %}selected{% endif %}>可用 (AVAILABLE)</option>
+        <option value="DISABLED" {% if selected_status == 'DISABLED' %}selected{% endif %}>已停用 (DISABLED)</option>
+      </select>
+    </div>
+    <div style="display: flex; gap: 8px;">
+      <button type="submit" class="btn">筛选</button>
+      {% if has_filter %}
+      <a class="btn btn-secondary" href="/equipment">重置</a>
+      {% endif %}
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  {% if equipment_list %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th style="width: 130px;">设备编号</th>
+        <th>设备名称</th>
+        <th>存放位置</th>
+        <th style="width: 150px;">状态</th>
+        <th style="width: 240px;">操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in equipment_list %}
+      <tr>
+        <td><code>{{ item.code }}</code></td>
+        <td><a href="/equipment/{{ item.id }}">{{ item.name }}</a></td>
+        <td>{{ item.location or '未标注' }}</td>
+        <td>
+          {% if item.status == 'AVAILABLE' %}
+          <span class="badge badge-available">可用 (AVAILABLE)</span>
+          {% else %}
+          <span class="badge badge-disabled">已停用 (DISABLED)</span>
+          {% endif %}
+        </td>
+        <td>
+          <a class="btn btn-secondary btn-sm" href="/equipment/{{ item.id }}">详情</a>
+          <a class="btn btn-secondary btn-sm" href="/equipment/{{ item.id }}/schedule">日程</a>
+          {% if item.status == 'AVAILABLE' %}
+          <a class="btn btn-sm" href="/equipment/{{ item.id }}/book">预约</a>
+          {% endif %}
+          {% if current_user and current_user.role == 'ADMIN' %}
+          <a class="btn btn-secondary btn-sm" href="/equipment/{{ item.id }}/edit">编辑</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div style="text-align: center; padding: 28px 12px; color: var(--muted);">
+    {% if has_filter %}
+    <p style="margin: 0 0 10px;">未找到符合当前筛选条件的共享设备。</p>
+    <a class="btn btn-secondary btn-sm" href="/equipment">查看全部设备</a>
+    {% else %}
+    <p style="margin: 0 0 10px;">当前实验室尚未登记任何共享设备。</p>
+    {% if current_user and current_user.role == 'ADMIN' %}
+    <a class="btn btn-sm" href="/equipment/new">立即新增第一台设备</a>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

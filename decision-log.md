@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **11 / 15** 条；其中**否决或实质修改 AI 建议** **11 / 5** 条。  
+> **当前进度**：正式记录 **12 / 15** 条；其中**否决或实质修改 AI 建议** **12 / 5** 条。  
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -124,3 +124,12 @@
 - **判断与依据**：**否决 / 修改**。依据 `FR-02`、`FR-08`、`FR-09`、`FR-10`、`NFR-03`、`ADR-001`、`RULE-02`、`RULE-05`、`RULE-09`、`RULE-10` 及多人并行分支约束：① FastAPI 默认路径整数转换与 `Form(...)` 绑定会在进入鉴权与业务规则前直接抛出 `HTTP 422`，既使未登录访问 `/equipment/E001/book` 绕过 `302`/`401` 鉴权门禁（违反 `FR-02`/`NFR-03`），又使缺失字段或 JSON 请求返回 `422` 而非 `FR-09`/`US-08` 强制要求的 `HTTP 400`；② Sprint 1 并行开发期间 Epic 2（`/equipment/{id}`）与 Epic 4（`/my-bookings`）尚未合入且 `base.html` 无 Flash 会话存储，盲目 `302` 跳转会导致 `TestClient` 默认跟随跳转触发 `404` 并丢失预约编号回执；③ 在 `fix/epic3-iso-slot-guard` 合入前，Python 3.11 的 `fromisoformat("2026-12-06")` 会将不含时间部分的纯日期串静默解析为 `00:00:00`，绕过 30 分钟粒度校验；同时 `<input type="datetime-local">` 无法回显带 `+08:00` 偏移的字符串。因此修改为：先执行兼容 `int` 与 `SessionPayload`（含 `session_version` 代次核验）的服务端鉴权，再显式解析表单/JSON 载荷；在 `BEGIN IMMEDIATE` 锁前完成静态格式、秒位、时长与半点粒度校验，锁内完成可控时钟窗口、设备门禁与区间互斥校验；按内容协商直接返回保持精确状态码（`200`/`400`/`404`/`409`）的 SSR 页面或 JSON，并将回填值归一化为 `YYYY-MM-DDTHH:MM`。
 - **结果**：新增 `app/booking/service.py`、`app/booking/router.py`、`app/booking/__init__.py`、`app/templates/booking/create.html`，在 `app/main.py` 挂载 `booking_router`，并编写 `tests/test_booking.py`（43 项正向/反向参数化与安全回归用例）。
 - **事后验证**：合入 `origin/main`（`899d527`）后全量 `pytest`（63 passed, 1 skipped）通过，生成测试报告 `docs/evidence/test-reports/lhw-us08.xml`；经 `bmad-build` 独立 `blind-hunter` 盲审验证无 `422` 泄露、无登出旧令牌绕过、无锁前无效写竞争。
+
+## D-012  2026-12-05  否决设备编辑自动全字段绑定，强制字段白名单、静态路由优先与搜索通配符转义
+
+- **参与者**：姚政伟（复核：郑焰，待确认）
+- **触发**：`bmad-build` 第 1 轮（Story：`US-04` `2-1-equipment-list-detail`、`US-05` `2-2-equipment-create-edit`）
+- **智能体的建议**：AI 默认按 FastAPI 常规写法将新增/编辑接口声明为 `Form(...)` 参数绑定 + `equipment_id: int` 路径参数，并在编辑服务中直接更新传入的设备字段（可能包含 `status`），同时搜索框直接以 `%q%` 拼接 SQLite `LIKE` 查询。
+- **判断与依据**：**否决 / 修改**。依据 `FR-02`、`FR-04`、`FR-05`、`FR-06`、`NFR-03`、`RULE-04`、`RULE-05`、`RULE-09` 及 `US-05` 第 3 条验收标准：① 编辑档案接口绝不能接受 `status` 参数，否则会绕过 `US-06` 专用启停事务及未来占用提醒，必须在表单提取与 SQL `UPDATE` 双层物理剔除 `status`；② 静态路由 `/equipment/new` 必须先于 `/equipment/{equipment_id}` 注册，且将 `equipment_id` 作为 `str` 在鉴权后解析、显式拦截空白与重复表单键，既避免未登录访问非法 ID 泄露 `422` 绕过 `302/401` 鉴权，又确保校验错误稳定返回 `HTTP 400`；③ 搜索关键字须对 SQLite `LIKE` 的 `%`、`_`、`\` 转义，并移除搜索框占位文本中的样例编号 `E001` 防止污染筛选断言。
+- **结果**：新增 `app/equipment/service.py`、`app/equipment/router.py`、`app/templates/equipment/{list,detail,form}.html`，在 `app/main.py` 挂载 `equipment_router`，并编写 `tests/test_equipment.py`（13 项功能、安全、防状态绕过及 `seed_demo` 兼容回归测试）。
+- **事后验证**：本地全仓 `pytest`（79 passed, 1 skipped）全绿，生成 `docs/evidence/test-reports/yzw-us04-05.xml`；待交叉复核人郑焰完成 `bmad-code-review` 后推进至 `done`。
