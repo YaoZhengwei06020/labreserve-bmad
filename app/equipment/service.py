@@ -1,4 +1,4 @@
-"""Domain validation, catalog queries, and atomic CRUD service for Epic 2 (US-04, US-05)."""
+"""Domain validation, catalog queries, and atomic lifecycle service for Epic 2 (US-04, US-05, US-06)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ MAX_CODE_LENGTH = 64
 MAX_NAME_LENGTH = 120
 MAX_LOCATION_LENGTH = 120
 MAX_DESCRIPTION_LENGTH = 1000
+MAX_REASON_LENGTH = 200
 
 
 class EquipmentError(Exception):
@@ -121,6 +122,56 @@ def normalize_status_filter(raw_status: str | None) -> str:
     return candidate if candidate in VALID_EQUIPMENT_STATUSES else ""
 
 
+def validate_status_change(*, status: object, reason: object = "") -> tuple[str, str]:
+    """Validate explicit target equipment status (AVAILABLE/DISABLED) and optional reason (FR-06)."""
+    if not isinstance(status, str):
+        raise EquipmentValidationError("目标状态无效，仅支持 AVAILABLE 或 DISABLED")
+    if _has_illegal_control_chars(status, allow_newlines=False):
+        raise EquipmentValidationError("目标状态包含非法控制字符")
+    target_status = status.strip().upper()
+    if target_status not in VALID_EQUIPMENT_STATUSES:
+        raise EquipmentValidationError("目标状态无效，仅支持 AVAILABLE 或 DISABLED")
+
+    raw_reason = "" if reason is None else reason
+    if not isinstance(raw_reason, str):
+        raise EquipmentValidationError("状态变更说明格式无效")
+    if _has_illegal_control_chars(raw_reason, allow_newlines=False):
+        raise EquipmentValidationError("状态变更说明包含非法控制字符")
+    clean_reason = raw_reason.strip()
+    if len(clean_reason) > MAX_REASON_LENGTH:
+        raise EquipmentValidationError(f"状态变更说明长度不能超过 {MAX_REASON_LENGTH} 个字符")
+
+    return target_status, clean_reason
+
+
+def _count_future_active_slots(
+    conn: sqlite3.Connection,
+    equipment_id: int,
+    current_iso: str,
+) -> tuple[int, int, int]:
+    """Count future ACTIVE occupancies (reservations + maintenances) ending strictly after now_iso()."""
+    counts = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total_future,
+            COALESCE(SUM(CASE WHEN slot_type = 'RESERVATION' THEN 1 ELSE 0 END), 0) AS future_reservations,
+            COALESCE(SUM(CASE WHEN slot_type = 'MAINTENANCE' THEN 1 ELSE 0 END), 0) AS future_maintenances
+        FROM time_slots
+        WHERE equipment_id = ?
+          AND status = 'ACTIVE'
+          AND end_time > ?
+        """,
+        (equipment_id, current_iso),
+    ).fetchone()
+    if counts is None:
+        return 0, 0, 0
+    return (
+        int(counts["total_future"]),
+        int(counts["future_reservations"]),
+        int(counts["future_maintenances"]),
+    )
+
+
 def list_equipment(
     *,
     status: str | None = None,
@@ -175,24 +226,14 @@ def get_equipment_detail(
         if row is None:
             raise EquipmentNotFoundError("设备不存在")
 
-        counts = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total_future,
-                COALESCE(SUM(CASE WHEN slot_type = 'RESERVATION' THEN 1 ELSE 0 END), 0) AS future_reservations,
-                COALESCE(SUM(CASE WHEN slot_type = 'MAINTENANCE' THEN 1 ELSE 0 END), 0) AS future_maintenances
-            FROM time_slots
-            WHERE equipment_id = ?
-              AND status = 'ACTIVE'
-              AND end_time > ?
-            """,
-            (equipment_id, current_iso),
-        ).fetchone()
+        total_future, future_reservations, future_maintenances = _count_future_active_slots(
+            conn, equipment_id, current_iso
+        )
 
     detail = dict(row)
-    detail["future_active_count"] = int(counts["total_future"]) if counts is not None else 0
-    detail["future_reservation_count"] = int(counts["future_reservations"]) if counts is not None else 0
-    detail["future_maintenance_count"] = int(counts["future_maintenances"]) if counts is not None else 0
+    detail["future_active_count"] = total_future
+    detail["future_reservation_count"] = future_reservations
+    detail["future_maintenance_count"] = future_maintenances
     return detail
 
 
@@ -363,3 +404,89 @@ def update_equipment(
         "created_at": created_at,
         "updated_at": ts,
     }
+
+
+def set_equipment_status(
+    *,
+    equipment_id: int,
+    actor_id: int,
+    status: object,
+    reason: object = "",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Atomically enable or disable an equipment item without cancelling existing slots (FR-06, RULE-01/04/07/08).
+
+    Uses explicit target status (`AVAILABLE` or `DISABLED`) rather than a blind toggle.
+    Repeated requests targeting the current status return idempotently without writing
+    duplicate audit log entries.
+    """
+    if equipment_id <= 0:
+        raise EquipmentNotFoundError("设备不存在")
+
+    target_status, clean_reason = validate_status_change(status=status, reason=reason)
+
+    with write_transaction(db_path) as conn:
+        _require_active_admin_in_tx(conn, actor_id)
+
+        current = conn.execute(
+            """
+            SELECT id, code, name, location, description, status, created_at, updated_at
+            FROM equipment
+            WHERE id = ?
+            """,
+            (equipment_id,),
+        ).fetchone()
+        if current is None:
+            raise EquipmentNotFoundError("设备不存在")
+
+        ts = now_iso()
+        total_future, future_reservations, future_maintenances = _count_future_active_slots(
+            conn, equipment_id, ts
+        )
+
+        # Idempotent no-op: already at target_status -> preserve updated_at and avoid duplicate audit logs.
+        if str(current["status"]) == target_status:
+            snapshot = dict(current)
+            snapshot["changed"] = False
+            snapshot["audit_id"] = None
+            snapshot["future_active_count"] = total_future
+            snapshot["future_reservation_count"] = future_reservations
+            snapshot["future_maintenance_count"] = future_maintenances
+            return snapshot
+
+        # Intentionally update ONLY `equipment` — NEVER touch or auto-cancel `time_slots` (RULE-04, BR-06).
+        conn.execute(
+            """
+            UPDATE equipment
+            SET status = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (target_status, ts, equipment_id),
+        )
+
+        if target_status == "DISABLED":
+            action = "DISABLE_EQUIPMENT"
+            default_note = f"停用设备 {current['code']}（保留未来有效占用 {total_future} 条）"
+        else:
+            action = "ENABLE_EQUIPMENT"
+            default_note = f"重新启用设备 {current['code']}"
+
+        audit_reason = f"{default_note}：{clean_reason}" if clean_reason else default_note
+        audit_id = record_audit(
+            conn,
+            actor_id=actor_id,
+            action=action,
+            target_type="EQUIPMENT",
+            target_id=equipment_id,
+            reason=audit_reason,
+        )
+
+        result = dict(current)
+        result["status"] = target_status
+        result["updated_at"] = ts
+        result["changed"] = True
+        result["audit_id"] = audit_id
+        result["future_active_count"] = total_future
+        result["future_reservation_count"] = future_reservations
+        result["future_maintenance_count"] = future_maintenances
+        return result

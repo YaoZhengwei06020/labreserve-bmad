@@ -1,4 +1,4 @@
-"""FastAPI SSR routes for Epic 2 shared equipment catalog, detail, and admin CRUD (US-04, US-05)."""
+"""FastAPI SSR routes for Epic 2 shared equipment catalog, CRUD, and availability control (US-04, US-05, US-06)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.params import Depends as DependsParam
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from app.config import SESSION_COOKIE_NAME
 from app.db import read_connection
@@ -22,6 +23,7 @@ from app.equipment.service import (
     get_equipment_detail,
     list_equipment,
     normalize_status_filter,
+    set_equipment_status,
     update_equipment,
 )
 from app.security import is_safe_next_url, unsign_session
@@ -125,12 +127,15 @@ def _wants_json(request: Request) -> bool:
     return "application/json" in accept and "text/html" not in accept
 
 
-def _unauthenticated_response(request: Request) -> Response:
+def _unauthenticated_response(request: Request, *, fallback_next: str | None = None) -> Response:
     if _wants_json(request):
         return JSONResponse({"detail": "请先登录后再访问"}, status_code=401)
-    raw_next = request.url.path
-    if request.url.query:
-        raw_next = f"{raw_next}?{request.url.query}"
+    if fallback_next is not None:
+        raw_next = fallback_next
+    else:
+        raw_next = request.url.path
+        if request.url.query:
+            raw_next = f"{raw_next}?{request.url.query}"
     safe_next = raw_next if is_safe_next_url(raw_next) else "/equipment"
     return RedirectResponse(url=f"/login?next={quote(safe_next, safe='/')}", status_code=302)
 
@@ -144,7 +149,7 @@ def _forbidden_response(request: Request, current_user: dict[str, Any]) -> Respo
         context={
             "current_user": current_user,
             "equipment": None,
-            "error": "无权限访问：仅设备管理员（ADMIN）可执行设备新增或编辑操作。",
+            "error": "无权限访问：仅设备管理员（ADMIN）可执行设备管理与启停操作。",
             "not_found_title": "权限不足 (403)",
         },
         status_code=403,
@@ -200,6 +205,31 @@ async def _extract_equipment_form(request: Request) -> tuple[object, object, obj
         form.get("location", ""),
         form.get("description", ""),
     )
+
+
+async def _extract_status_payload(request: Request) -> tuple[object, object]:
+    """Explicitly parse target `status` and optional `reason` from HTML form or JSON without 422 leakage."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type == "application/json":
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise EquipmentValidationError("请求体 JSON 格式无效") from exc
+        if not isinstance(payload, dict):
+            raise EquipmentValidationError("请求体必须为 JSON 对象")
+        return payload.get("status", ""), payload.get("reason", "")
+
+    try:
+        form = await request.form()
+    except Exception as exc:
+        raise EquipmentValidationError("表单请求格式无效") from exc
+
+    for key, label in (("status", "目标状态"), ("reason", "状态变更说明")):
+        if len(form.getlist(key)) > 1:
+            raise EquipmentValidationError(f"{label}参数不允许重复提交多个值")
+
+    # Explicitly extract ONLY `status` and `reason`; ignore any injected `role` or `toggle`.
+    return form.get("status", ""), form.get("reason", "")
 
 
 def _render_equipment_form(
@@ -429,4 +459,59 @@ async def equipment_edit_submit(request: Request, equipment_id: str) -> Response
             status_code=exc.status_code,
         )
 
+    return RedirectResponse(url=f"/equipment/{updated['id']}", status_code=302)
+
+
+@router.post("/equipment/{equipment_id}/status")
+async def equipment_status_submit(request: Request, equipment_id: str) -> Response:
+    """Atomically enable or disable an equipment item via explicit target status (FR-06, US-06)."""
+    stripped_id = equipment_id.strip()
+    safe_detail_next = f"/equipment/{int(stripped_id)}" if stripped_id.isdigit() and int(stripped_id) > 0 else "/equipment"
+
+    current_user = await get_authenticated_user(request)
+    if current_user is None:
+        return _unauthenticated_response(request, fallback_next=safe_detail_next)
+    if current_user["role"] != "ADMIN":
+        return _forbidden_response(request, current_user)
+
+    try:
+        parsed_id = _parse_equipment_id(equipment_id)
+    except EquipmentNotFoundError as exc:
+        return _not_found_response(request, current_user, exc.message)
+
+    try:
+        status_raw, reason_raw = await _extract_status_payload(request)
+        updated = await run_in_threadpool(
+            set_equipment_status,
+            equipment_id=parsed_id,
+            actor_id=int(current_user["id"]),
+            status=status_raw,
+            reason=reason_raw,
+        )
+    except EquipmentAuthError:
+        return _unauthenticated_response(request, fallback_next=safe_detail_next)
+    except EquipmentPermissionError:
+        return _forbidden_response(request, current_user)
+    except EquipmentNotFoundError as exc:
+        return _not_found_response(request, current_user, exc.message)
+    except EquipmentError as exc:
+        if _wants_json(request):
+            return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
+        try:
+            existing = await run_in_threadpool(get_equipment_detail, parsed_id)
+        except EquipmentNotFoundError as not_found_exc:
+            return _not_found_response(request, current_user, not_found_exc.message)
+        return templates.TemplateResponse(
+            request=request,
+            name="equipment/detail.html",
+            context={
+                "current_user": current_user,
+                "equipment": existing,
+                "status_error": exc.message,
+            },
+            status_code=exc.status_code,
+        )
+
+    if _wants_json(request):
+        return JSONResponse(updated, status_code=200)
     return RedirectResponse(url=f"/equipment/{updated['id']}", status_code=302)
