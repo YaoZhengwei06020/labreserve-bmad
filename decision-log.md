@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **13 / 15** 条；其中**否决或实质修改 AI 建议** **13 / 5** 条。
+> **当前进度**：正式记录 **14 / 15** 条；其中**否决或实质修改 AI 建议** **14 / 5** 条。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -136,9 +136,18 @@
 
 ## D-013  2026-12-05  修改 `US-01` 实现边界，角色权限守卫延后至 `US-02`
 
-- **参与者**：郑焰（复核：姚政伟，待确认）
+- **参与者**：郑焰（复核：姚政伟，已确认 2026-12-05）
 - **触发**：`US-01` 独立实现会话（`1-1-login-and-logout`）
 - **智能体的建议**：发现 `app/booking/router.py` 已预留对 `app.auth.deps.get_current_user` 的兼容调用后，建议在 `US-01` 一并创建认证依赖模块与角色守卫，减少后续集成改动。
 - **判断与依据**：**修改**。依据 `US-01` Story 的“负责模块”仅包含登录、退出与 `tests/test_auth.py`，以及 `RULE-10` 的模块和测试边界：角色守卫、未登录页面拦截与 `require_admin` 属于 `US-02`；提前合入会让同一 Story 混入两条 Epic 级验收，扩大 PR 并增加姚政伟的交叉评审范围。`US-01` 仅暴露 `resolve_session_user` 作为后续守卫可复用的权威身份解析服务，`app/auth/deps.py` 不在本 PR 实现。
 - **结果**：新增 `app/auth/service.py`、`app/auth/router.py`、`app/templates/auth/login.html` 与 `tests/test_auth.py`，未创建 `app/auth/deps.py`，也未实现任何 ADMIN 角色门禁。
 - **事后验证**：`tests/test_auth.py` 12 项通过；全量 `pytest` 通过且仅有等待设备路由的 NFR-02 性能测试跳过，证明本 Story 可在不依赖 `US-02` 的前提下独立验收。
+
+## D-014  2026-12-05  修改预约模块兼容测试，统一验证生产 `SessionPayload` 鉴权契约
+
+- **参与者**：郑焰（复核：姚政伟，待确认）
+- **触发**：`US-02` 与现有 `US-08` 预约鉴权路径的跨模块集成回归
+- **智能体的建议**：继续保留 `tests/test_booking.py` 中对 `booking.router.unsign_session` 返回整数或伪造对象 `DummyPayload` 的 monkeypatch，以证明预约模块兼容 US-01 合入前的临时解码返回格式。
+- **判断与依据**：**修改**。依据 `ADR-005`、`RULE-05`、`US-02` 公开接口及实际生产调用链：`booking.router.get_authenticated_user()` 已优先委托 `app.auth.deps.get_current_user()`，而后者统一使用 `app.security.unsign_session()` 的真实 `SessionPayload` 并回查 `session_version`。继续 monkeypatch 预约模块内部函数会绕过正式守卫，测试可通过但生产路径未被覆盖，属于假阳性；仅保留对独立兼容函数返回类型的纯单元断言，集成测试改用真实签名 Token、真实数据库代次与禁用状态。
+- **结果**：新增 `app/auth/deps.py` 的 `get_current_user`、`require_user`、`require_admin`；扩展 `tests/test_auth.py` 到 17 项；调整 `tests/test_booking.py` 的两条鉴权回归，使其通过真实 `SessionPayload` Token 验证有效会话、代次吊销和禁用账号。
+- **事后验证**：认证与预约联合回归 60 项通过；与已合入的 US-04/US-05 设备模块整合后，全量 `pytest` 97 项中 96 passed、1 skipped、0 failed，唯一跳过项为等待设备日程路由的 NFR-02 性能测试；报告见 `docs/evidence/test-reports/zy-us02-full.xml`。
