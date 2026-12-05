@@ -1,12 +1,12 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_IN_PROGRESS`（Phase 1–3 规划基线与公共核心基座已定稿验证；`US-04`、`US-05`、`US-08` 处于 `review`，其余 Sprint 1 Story 并行推进中）。
+> **当前状态**：`SPRINT_1_IN_PROGRESS`（Phase 1–3 规划基线与公共核心基座已定稿验证；`US-01`、`US-04`、`US-05`、`US-08` 已完成实现并处于 `review`，其余 Sprint 1 Story 并行推进中）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
 | FR 编号 | 需求摘要 | 关联 ADR | 对应 Story | 自动化测试文件与用例 | 验收状态 |
 | --- | --- | --- | --- | --- | --- |
-| FR-01 | 用户登录与退出 | ADR-005 | US-01 | `tests/test_auth.py`（待实现） | pending |
+| FR-01 | 用户登录与退出 | ADR-005 | US-01 | [tests/test_auth.py](../tests/test_auth.py)（12 项通过，[测试报告](evidence/test-reports/zy-us01.xml)） | review |
 | FR-02 | 角色权限控制（MEMBER / ADMIN） | ADR-005 | US-02 | `tests/test_auth.py`（待实现） | pending |
 | FR-03 | 当前用户个人中心与账户状态 | ADR-005 | US-03 | `tests/test_auth.py`（待实现） | pending |
 | FR-04 | 查看设备列表、筛选与详情 | ADR-001, ADR-002 | US-04 | [tests/test_equipment.py](../tests/test_equipment.py)（列表/筛选/空态/详情/404 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | review |

@@ -1,7 +1,7 @@
 # LabReserve BMAD-Method v6.12.1 冲刺状态文件
 # 随真实开发、PR 与独立复核持续提交更新；严禁一次性从 backlog/ready-for-dev 跳至 done。
 generated: "12-04-2026 02:15"
-last_updated: "12-05-2026 16:04"
+last_updated: "12-05-2026 16:06"
 project: LabReserve
 project_key: LabReserve
 tracking_system: file-system
@@ -32,7 +32,7 @@ sprints:
 # BMAD 原生 development_status（与下方 stories 元数据保持严格同步）
 development_status:
   epic-1: in-progress
-  1-1-login-and-logout: in-progress
+  1-1-login-and-logout: review
   1-2-role-access: ready-for-dev
   1-3-current-user: backlog
   epic-1-retrospective: optional
@@ -61,10 +61,13 @@ stories:
     points: 2
     owner: 郑焰
     reviewer: 姚政伟
-    status: in-progress
+    status: review
     requirements: [FR-01, NFR-03]
     card: _bmad-output/implementation-artifacts/stories/1-1-login-and-logout.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_auth.py
+      - docs/evidence/test-reports/zy-us01.xml
+      - docs/evidence/bmad-sessions/ZhengYan-US01/summary.md
   US-02:
     bmad_key: 1-2-role-access
     title: 服务端角色权限控制

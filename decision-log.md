@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录 **12 / 15** 条；其中**否决或实质修改 AI 建议** **12 / 5** 条。  
+> **当前进度**：正式记录 **13 / 15** 条；其中**否决或实质修改 AI 建议** **13 / 5** 条。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -104,7 +104,7 @@
 - **智能体的建议**：继续采用仅携带 `user_id` 的签名 `HttpOnly` Cookie；退出登录时清除浏览器 Cookie，并在每次请求回查数据库角色与启用状态。
 - **判断与依据**：**修改**。依据 `FR-01`、`NFR-03` 与 `US-01` 第 4 条验收标准：仅清除客户端 Cookie 不能吊销已复制的旧令牌，重放攻击仍可通过签名校验。为继续满足“无新增会话表”的四表约束，在 `users` 增加 `session_version`，令牌同时绑定 `user_id` 与该代次；退出时在写事务内递增代次，鉴权守卫要求令牌代次与数据库一致。
 - **结果**：修改 `app/schema.sql`、`app/security.py`、`tests/test_db_foundation.py`、`PRD.md` 的 `FR-01`、`ADR-005`、`RULE-05`、`US-01` Story 卡及就绪报告；新增旧 Cookie 重放失效测试。
-- **事后验证**：公共基座已通过增量测试；待 `US-01` 实现 `POST /logout` 后，以完整登录→退出→重放旧 Token 集成测试确认。
+- **事后验证**：公共基座与 `US-01` 集成测试均已通过；保存登录 Cookie、执行 `POST /logout` 后，旧 Token 的会话代次与数据库不一致，鉴权解析返回未登录，满足旧 Cookie 重放拦截。
 
 ## D-010  2026-12-04  修改 `time_slots` 时间约束与解析逻辑，强制标准 `+08:00` ISO 格式保障字典序区间互斥
 
@@ -127,9 +127,18 @@
 
 ## D-012  2026-12-05  否决设备编辑自动全字段绑定，强制字段白名单、静态路由优先与搜索通配符转义
 
-- **参与者**：姚政伟（复核：郑焰，待确认）
+- **参与者**：姚政伟（复核：郑焰，已确认 2026-12-05）
 - **触发**：`bmad-build` 第 1 轮（Story：`US-04` `2-1-equipment-list-detail`、`US-05` `2-2-equipment-create-edit`）
 - **智能体的建议**：AI 默认按 FastAPI 常规写法将新增/编辑接口声明为 `Form(...)` 参数绑定 + `equipment_id: int` 路径参数，并在编辑服务中直接更新传入的设备字段（可能包含 `status`），同时搜索框直接以 `%q%` 拼接 SQLite `LIKE` 查询。
 - **判断与依据**：**否决 / 修改**。依据 `FR-02`、`FR-04`、`FR-05`、`FR-06`、`NFR-03`、`RULE-04`、`RULE-05`、`RULE-09` 及 `US-05` 第 3 条验收标准：① 编辑档案接口绝不能接受 `status` 参数，否则会绕过 `US-06` 专用启停事务及未来占用提醒，必须在表单提取与 SQL `UPDATE` 双层物理剔除 `status`；② 静态路由 `/equipment/new` 必须先于 `/equipment/{equipment_id}` 注册，且将 `equipment_id` 作为 `str` 在鉴权后解析、显式拦截空白与重复表单键，既避免未登录访问非法 ID 泄露 `422` 绕过 `302/401` 鉴权，又确保校验错误稳定返回 `HTTP 400`；③ 搜索关键字须对 SQLite `LIKE` 的 `%`、`_`、`\` 转义，并移除搜索框占位文本中的样例编号 `E001` 防止污染筛选断言。
 - **结果**：新增 `app/equipment/service.py`、`app/equipment/router.py`、`app/templates/equipment/{list,detail,form}.html`，在 `app/main.py` 挂载 `equipment_router`，并编写 `tests/test_equipment.py`（13 项功能、安全、防状态绕过及 `seed_demo` 兼容回归测试）。
-- **事后验证**：本地全仓 `pytest`（79 passed, 1 skipped）全绿，生成 `docs/evidence/test-reports/yzw-us04-05.xml`；待交叉复核人郑焰完成 `bmad-code-review` 后推进至 `done`。
+- **事后验证**：本地全仓 `pytest`（79 passed, 1 skipped）全绿，生成 `docs/evidence/test-reports/yzw-us04-05.xml`；郑焰已完成交叉评审并确认本决策，PR #6 以 merge commit `4fbc132` 合入。
+
+## D-013  2026-12-05  修改 `US-01` 实现边界，角色权限守卫延后至 `US-02`
+
+- **参与者**：郑焰（复核：姚政伟，待确认）
+- **触发**：`US-01` 独立实现会话（`1-1-login-and-logout`）
+- **智能体的建议**：发现 `app/booking/router.py` 已预留对 `app.auth.deps.get_current_user` 的兼容调用后，建议在 `US-01` 一并创建认证依赖模块与角色守卫，减少后续集成改动。
+- **判断与依据**：**修改**。依据 `US-01` Story 的“负责模块”仅包含登录、退出与 `tests/test_auth.py`，以及 `RULE-10` 的模块和测试边界：角色守卫、未登录页面拦截与 `require_admin` 属于 `US-02`；提前合入会让同一 Story 混入两条 Epic 级验收，扩大 PR 并增加姚政伟的交叉评审范围。`US-01` 仅暴露 `resolve_session_user` 作为后续守卫可复用的权威身份解析服务，`app/auth/deps.py` 不在本 PR 实现。
+- **结果**：新增 `app/auth/service.py`、`app/auth/router.py`、`app/templates/auth/login.html` 与 `tests/test_auth.py`，未创建 `app/auth/deps.py`，也未实现任何 ADMIN 角色门禁。
+- **事后验证**：`tests/test_auth.py` 12 项通过；全量 `pytest` 通过且仅有等待设备路由的 NFR-02 性能测试跳过，证明本 Story 可在不依赖 `US-02` 的前提下独立验收。

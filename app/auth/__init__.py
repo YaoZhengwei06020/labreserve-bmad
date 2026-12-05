@@ -1,1 +1,5 @@
-"""Epic 1: Authentication and role-based access control (Owner: Zheng Yan)."""
+"""Epic 1 authentication package."""
+
+from app.auth.router import router as auth_router
+
+__all__ = ["auth_router"]
