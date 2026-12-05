@@ -145,7 +145,7 @@
 
 ## D-014  2026-12-05  修改预约模块兼容测试，统一验证生产 `SessionPayload` 鉴权契约
 
-- **参与者**：郑焰（复核：姚政伟，待确认）
+- **参与者**：郑焰（复核：姚政伟，已确认 2026-12-05）
 - **触发**：`US-02` 与现有 `US-08` 预约鉴权路径的跨模块集成回归
 - **智能体的建议**：继续保留 `tests/test_booking.py` 中对 `booking.router.unsign_session` 返回整数或伪造对象 `DummyPayload` 的 monkeypatch，以证明预约模块兼容 US-01 合入前的临时解码返回格式。
 - **判断与依据**：**修改**。依据 `ADR-005`、`RULE-05`、`US-02` 公开接口及实际生产调用链：`booking.router.get_authenticated_user()` 已优先委托 `app.auth.deps.get_current_user()`，而后者统一使用 `app.security.unsign_session()` 的真实 `SessionPayload` 并回查 `session_version`。继续 monkeypatch 预约模块内部函数会绕过正式守卫，测试可通过但生产路径未被覆盖，属于假阳性；仅保留对独立兼容函数返回类型的纯单元断言，集成测试改用真实签名 Token、真实数据库代次与禁用状态。

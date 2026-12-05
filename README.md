@@ -2,7 +2,7 @@
 
 《软件工程管理》（2026 秋）课程项目，采用 **BMAD-Method v6.12.1** 完整工程方法，面向高校单个实验室的共享仪器预约场景（实验室成员与设备管理员）。
 
-> **当前仓库阶段**：已完成 Phase 1–3 全套 BMAD 规划产物、实施就绪门禁（`PASS`）、公共 SQLite WAL 核心基座与 14 条真实决策（`D-001`–`D-014`）；Sprint 1 进行中（`US-01`、`US-04`、`US-05` 已评审合入，`US-02`、`US-08` 处于 `review`，其余 Sprint 1 Story 并行推进）。
+> **当前仓库阶段**：已完成 Phase 1–3 全套 BMAD 规划产物、实施就绪门禁（`PASS`）、公共 SQLite WAL 核心基座与 14 条真实决策（`D-001`–`D-014`）；Sprint 1 接近收口（`US-01`、`US-02`、`US-04`、`US-05` 已评审完成，`US-08` 已合入待复核收口，`US-09` 收尾中）。
 
 ---
 
@@ -21,7 +21,7 @@ pip install -r requirements.txt
 # 3. 运行自动化测试
 pytest
 
-# 4. 启动本地开发服务（已接通 /health、/equipment 及 /equipment/{id}/book，其余页面随 Sprint 1-2 合入）
+# 4. 启动本地开发服务（已接通 /、/health、/login、/equipment 及 /equipment/{id}/book，其余页面随 Sprint 2 合入）
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -55,7 +55,7 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | --- | --- | --- |
 | 团队协作与 9 天计划 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | 已定稿 |
 | Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 5 份规划产物全部定稿 |
-| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已就绪（Sprint 1 为 `ready-for-dev`） |
+| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已跟踪（4 项 `done`、1 项 `review`、1 项 `ready-for-dev`、6 项 `backlog`） |
 | 人机决策日志（目标 ≥15 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 14 / 15（否决/修改 14 / 5，已达否决下限） |
 | 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
 | BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
