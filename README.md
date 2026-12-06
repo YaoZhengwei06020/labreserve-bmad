@@ -55,7 +55,7 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | --- | --- | --- |
 | 团队协作与 9 天计划 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | 已定稿 |
 | Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 5 份规划产物全部定稿 |
-| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已跟踪（4 项 `done`、2 项 `review`、1 项 `ready-for-dev`、5 项 `backlog`） |
+| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已跟踪（5 项 `done`、1 项 `review`、1 项 `ready-for-dev`、5 项 `backlog`） |
 | 人机决策日志（总计 ≥15 条、每人 ≥4 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 总计 15 / 15（否决/修改 15 / 5，个人分摊待补齐：姚政伟 10、郑焰 3、刘昊文 2、罗永煌 0） |
 | 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
 | BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
