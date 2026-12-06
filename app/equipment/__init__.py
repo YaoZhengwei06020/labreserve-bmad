@@ -10,6 +10,7 @@ from app.equipment.service import (
     create_equipment,
     get_equipment_detail,
     list_equipment,
+    set_equipment_status,
     update_equipment,
 )
 
@@ -23,5 +24,6 @@ __all__ = [
     "equipment_router",
     "get_equipment_detail",
     "list_equipment",
+    "set_equipment_status",
     "update_equipment",
 ]

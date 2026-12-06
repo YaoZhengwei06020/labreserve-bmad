@@ -46,9 +46,17 @@
     </tbody>
   </table>
 
-  {% if equipment.status == 'DISABLED' and equipment.future_active_count > 0 %}
+  {% if status_error %}
+  <div class="alert alert-error" role="alert">{{ status_error }}</div>
+  {% endif %}
+
+  {% if equipment.status == 'DISABLED' %}
   <div class="alert alert-error" role="status">
-    提示：当前设备已停用，仍保留 <strong>{{ equipment.future_active_count }}</strong> 条未来有效占用未被自动取消；停用期间拒绝新增预约与维护。
+    {% if equipment.future_active_count > 0 %}
+    提示：当前设备已停用，仍保留 <strong>{{ equipment.future_active_count }}</strong> 条未来有效占用未被自动取消（成员预约 {{ equipment.future_reservation_count }} 条 / 维护窗口 {{ equipment.future_maintenance_count }} 条）；停用期间拒绝新增预约与维护。
+    {% else %}
+    提示：当前设备已停用，当前保留的未来有效占用为 <strong>0</strong> 条；停用期间拒绝新增预约与维护。
+    {% endif %}
   </div>
   {% endif %}
 
@@ -63,6 +71,35 @@
     {% endif %}
   </div>
 </section>
+
+{% if current_user and current_user.role == 'ADMIN' %}
+<section class="card">
+  <h2 style="margin-top: 0; font-size: 1.1rem;">管理员设备启停控制</h2>
+  <form method="post" action="/equipment/{{ equipment.id }}/status">
+    {% if equipment.status == 'AVAILABLE' %}
+    <input type="hidden" name="status" value="DISABLED">
+    <p style="margin-top: 0; color: var(--muted); font-size: 0.92rem;">
+      停用设备将立即阻止后续新增预约与维护窗口，但<strong>不会自动取消</strong>既有历史或未来有效占用（当前未来有效占用 <strong>{{ equipment.future_active_count }}</strong> 条）。
+    </p>
+    <div class="form-group">
+      <label for="status-reason">停用原因（选填，最多 200 字）</label>
+      <input id="status-reason" name="reason" type="text" maxlength="200" placeholder="例如：光路校准中、核心部件故障待修">
+    </div>
+    <button class="btn btn-danger" type="submit">停用设备</button>
+    {% else %}
+    <input type="hidden" name="status" value="AVAILABLE">
+    <p style="margin-top: 0; color: var(--muted); font-size: 0.92rem;">
+      重新启用设备后将恢复接收新增预约与维护，且<strong>不会恢复</strong>此前已取消的历史记录。
+    </p>
+    <div class="form-group">
+      <label for="status-reason">重新启用说明（选填，最多 200 字）</label>
+      <input id="status-reason" name="reason" type="text" maxlength="200" placeholder="例如：检修与校准完成，恢复开放">
+    </div>
+    <button class="btn" type="submit">重新启用设备</button>
+    {% endif %}
+  </form>
+</section>
+{% endif %}
 {% else %}
 <section class="card">
   <h1 style="margin-top: 0; font-size: 1.25rem;">{{ not_found_title or '设备不存在' }}</h1>
