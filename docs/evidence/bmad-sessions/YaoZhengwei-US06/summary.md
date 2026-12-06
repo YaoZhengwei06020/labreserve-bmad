@@ -5,6 +5,7 @@
 - **AI 宿主与模型**：Antigravity（Gemini 4 模型） + BMAD-Method v6.12.1 流程规范
 - **对应分支与 Story**：`feat/us06-equipment-availability`（`US-06` `2-3-equipment-availability`）
 - **起始提交**：`52c7a1f`（已含 PR #1–#9 及 `app/auth/deps.py` 正式权限守卫）
+- **PR**：`#11`（郑焰 Approve，merge commit `41be3dc`）
 
 ## 实际执行步骤
 
@@ -17,6 +18,7 @@
 4. **全量验证与跨模块联调**：在 `tests/test_equipment.py` 新增 6 项 `US-06` 测试，覆盖全部 4 条验收标准、跨模块调用真实 `POST /equipment/{id}/book` 验证停用期间 `409` 拦截与复启用后不复活历史 `CANCELLED` 记录、重复提交幂等无重复审计、以及审计写入失败时同事务回滚。全仓 `pytest` 一次通过：**104 passed, 1 skipped, 0 failed**，生成脱敏报告 [yzw-us06.xml](../../test-reports/yzw-us06.xml)。
 5. **留痕与送审**：追加决策 **`D-015`**，将 `sprint-status.yaml` 与 `docs/traceability.md` 推进为 `review`，并发起 PR #11 请郑焰交叉评审。
 6. **交叉评审修订（2026-12-06 16:25 郑焰复核）**：郑焰确认 `US-06` 全部代码、事务审计、权限边界与测试验收通过，但指出 `README.md` 将决策日志写作“均已达标”与 `PROJECT_PLAN.md` 的“每人至少 4 条”个人分摊要求冲突（当前主决策分布：姚政伟 10、郑焰 3、刘昊文 2、罗永煌 0）。按评审要求不编造凑数，如实修正 `README.md` 与 `decision-log.md` 进度口径，并在 `sprint-status.yaml` 的 `action_items` 中登记后续补齐各成员个人决策的行动项（`D-015` 正文保持不动）。修订提交 `7b10e00` 的 CI 通过后，郑焰正式确认 `D-015` 成立。
+7. **最终合并**：复核确认提交 `00f397f` 将 `D-015` 标记为已确认；CI 通过后 PR #11 使用 merge commit `41be3dc` 合入 `main`。
 
 ## 人机协作小结（供 `README.docx` 汇总）
 
