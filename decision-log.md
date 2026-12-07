@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录总计 **15 / 15** 条（其中**否决或实质修改 AI 建议** **15 / 5** 条）；个人分摊（每人 ≥4 条）仍待后续真实开发补齐（当前主决策分布：姚政伟 10、郑焰 3、刘昊文 2、罗永煌 0，严禁为凑数编造记录）。
+> **当前进度**：正式记录总计 **17 / 15** 条（其中**否决或实质修改 AI 建议** **17 / 5** 条）；个人分摊（每人 ≥4 条）仍待后续真实开发补齐（当前主决策分布：姚政伟 10、郑焰 3、刘昊文 3、罗永煌 1，严禁为凑数编造记录）。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -129,6 +129,7 @@
   - `app/booking/service.py` 的时间解析未将时区转换溢出映射为 `400`，用途校验也未拦截无法写入 SQLite 的文本。`app/booking/router.py` 的设备编号解析未覆盖整数转换失败或超出 SQLite 整数范围的情况，可能返回 `500`，预期为 `404`。当设备不存在且时段输入也无效时，HTML 和 JSON 对 `400` 与 `404` 的优先级不一致，需统一并补回归用例。
   - 预约事务内复查了账号启用状态。若会话在入口鉴权后、预约事务开始前被注销，事务内缺少对应的会话代次复查，需覆盖这一并发场景。
   - 本地全量 `pytest` 为 96 项通过、1 项跳过。跳过项是等待 `US-07` 日程路由的 `NFR-02`。预约、鉴权及数据库专项回归 67 项通过。
+  - **设备编号转换修复与复验（2026-12-07，罗永煌，Codex 辅助）** 基于 PR #10 合入后的 `6bb0ec6`，新增用例先确认整数转换异常会离开预约路由。将 `int()` 的 `ValueError` 映射到既有的 `EquipmentNotFoundError`，使预约页面及表单和 JSON 提交在登录后都返回 `404`，预约与审计零新增。未登录仍先触发鉴权。复验同时覆盖 SQLite 整数上限。修复 PR 待刘昊文交叉评审，D-011 待合入后确认。
   - [Codex 补审会话摘录](docs/evidence/bmad-sessions/LuoYonghuang-US08-review/summary.md)
 
 ## D-012  2026-12-05  否决设备编辑自动全字段绑定，强制字段白名单、静态路由优先与搜索通配符转义
@@ -167,11 +168,21 @@
 - **结果**：在 `app/equipment/service.py` 新增 `validate_status_change()`、复用 `_count_future_active_slots()` 并实现 `set_equipment_status()`；在 `app/equipment/router.py` 新增兼容 HTML 表单与 JSON 的 `POST /equipment/{id}/status`；在 `app/templates/equipment/detail.html` 增加管理员显式目标状态表单与全覆盖停用提示；在 `tests/test_equipment.py` 新增 6 项 `US-06` 验收、跨模块 `409` 预约阻断、幂等防重复审计与原子回滚回归用例。
 - **事后验证**：全量 `pytest` 共 **104 passed, 1 skipped, 0 failed**（`tests/test_equipment.py` 19 项全部通过，唯一跳过项仍为等待 `US-07` 日程路由的 `NFR-02` 真实页测试），生成脱敏测试报告 `docs/evidence/test-reports/yzw-us06.xml`；郑焰已完成交叉复核并确认本决策，PR #11 经批准后以 merge commit `41be3dc` 合入 `main`。
 
+## D-016  2026-12-05  修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽
+
+- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **触发**：`bmad-build` 第 1 轮（Story：`US-09` `3-3-concurrent-reservation` · `NFR-01`）
+- **智能体的建议**：AI 默认实现直接在 `async def submit_booking` 协程内同步调用 `create_reservation()` 与 `read_connection()`，在 SSR `409` 冲突分支二次调用 `get_equipment_for_booking()` 重开读连接；且默认压测方案建议由 20 个线程共享同一个 `TestClient` 实例与同一账号会话，仅重复提交完全相同的 `[10:00, 12:00)` 参数完成 5 轮测试，理由是代码最少即可跑通 `1` 成功 + `19` 个 `409` 断言。
+- **判断与依据**：**否决 / 修改**。依据 `FR-10`、`BR-05`、`NFR-01`、`ADR-002`、`ADR-003`、`ADR-004`、`RULE-01`、`RULE-03` 与表结构约束（`app/schema.sql`）：① 在 FastAPI `async def` 路由内直接同步执行 SQLite `BEGIN IMMEDIATE` 会阻塞单 ASGI 事件循环并在协程层串行化调用，且 SSR `409` 分支在事务外重查设备会在 20 线程冲突风暴下凭空放大 19 次多余连接竞争；② 多线程共享单个 `TestClient` 会共用同一个 `CookieJar` 与客户端状态，无法真实模拟 20 名独立登录成员同时发包；③ `time_slots` 表建有 `uq_time_slots_active_exact UNIQUE(equipment_id, start_time, end_time) WHERE status = 'ACTIVE'` 部分唯一索引，若压测仅发送完全相同的 `(start_time, end_time)`，即使区间重叠锁逻辑在部分重叠场景失效也会被唯一索引兜底掩盖（假阳性）。因此修改为：在 `app/booking/router.py` 通过 `run_in_threadpool` 将同步 SQLite 读写卸载至工作线程池，在 `BookingError`/`SlotConflictError` 携带事务内 `equipment` 与冲突区间快照消除 `409` 二次读库；在 `tests/test_nfr_concurrency.py` 使用真实磁盘 WAL 文件、20 个独立账号与 20 个独立 `TestClient` + `Barrier(20)`，同时覆盖连续 5 轮完全相同时段抢占、连续 5 轮含公共核心 `[11:00, 11:30)` 的 10 种异构区间两两重叠抢占、维护窗口并发拦截与取消释放重抢、以及单 ASGI 事件循环 20 协程并发验证。
+- **结果**：基于分支 `feat/us09-concurrent-reservation`（状态流转提交 `8930145`）完善 `app/booking/service.py`、`app/booking/router.py` 与 `app/templates/booking/create.html`（含锁内 `session_version` TOCTOU 复核、时区溢出防护、超 `INT64` 设备 ID `404`、UTF-16 代理字符拦截及最晚时段预填结束时间窗口裁剪）；扩充 `tests/test_booking.py`（共 52 项用例）；新增 `tests/test_nfr_concurrency.py`（6 项并发与事件循环卸载验证套件）并归档实测证据 `docs/evidence/test-reports/lhw-us09-nfr01.json`、`lhw-us09-nfr01-report.md`、`lhw-us09-nfr01.xml` 及全仓报告 `lhw-us09.xml`。
+- **事后验证**：与 `origin/main`（`3a77e8b`，已合入 `US-01`、`US-02`、`US-04`、`US-05`、`US-06` 及 PR #13）集成并完成 PR #10 首轮交叉评审修订后，全仓 `pytest`（`119 passed, 1 skipped`）与连续多轮 20 并发压测 100% 通过（每轮严格 `1` 次 `HTTP 200`、`19` 次 `HTTP 409`、`0` 次 `500` 或 `database is locked`，外部持有 `BEGIN IMMEDIATE` 写锁期间单事件循环 `/health` 探活即时返回 `200`），同时闭环验证了架构决策 `D-006` 与 `D-007`。
+
 ## D-017  2026-12-07  将预约取消的权限、幂等判断和审计放入同一写事务
 
-- **参与者** 罗永煌（复核：刘昊文，待确认）
+- **参与者** 罗永煌（复核：刘昊文，已确认 2026-12-07）
 - **触发** `bmad-build` 实施 `US-10`（`4-1-my-reservations-and-cancel`）时，需要确定重复提交及进入事务前后状态变化的处理顺序。
 - **智能体备选建议** 在事务前读取预约状态，已取消时快速返回成功，只有新的取消才打开写事务，以减少无效锁请求。
 - **判断与依据** **修改**。按照 `FR-11`、`BR-08`、`ADR-004`、`ADR-006`、`RULE-05`、`RULE-07` 和 `RULE-08`，幂等成功必须在权限校验之后。事务外的状态也可能在等待 SQLite 写锁时过期。先取得 `BEGIN IMMEDIATE` 写锁，再复核账号状态、会话代次、成员角色与预约归属。本人重复取消直接成功并保留首次元数据。首次取消在锁内判断开始时间，用同一连接更新 `CANCELLED` 并写 `CANCEL_RESERVATION`。
 - **结果** 新增个人预约列表与自主取消入口。首次成功后原记录退出有效占用，仍保留在个人历史。取消原因记录为“成员自主取消”。
 - **事后验证** `tests/test_governance.py` 专项 13 项通过。真实接口覆盖越权访问已取消记录、开始时刻、两次并发提交只写一条审计、审计插入后异常导致两笔写入同回滚，以及取消后其他成员可重约。 [测试报告](docs/evidence/test-reports/ly-us10.xml) · [BMAD 会话摘录](docs/evidence/bmad-sessions/LuoYonghuang-US10/summary.md)
+- **交叉复核** 刘昊文在 PR #14 对提交 01f9f77 完成 `US10-AC1` 至 `US10-AC4` 的交叉评审，确认权限检查、事务顺序与幂等审计决策。 [正式评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/14#pullrequestreview-6217561263)

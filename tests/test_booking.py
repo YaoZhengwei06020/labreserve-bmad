@@ -1,4 +1,4 @@
-"""Comprehensive parameterized tests for US-08 (create reservation & time window validation)."""
+"""Comprehensive parameterized tests for US-08 & US-09 (reservation creation, time windows, 5-shape overlaps & cancel-rebook)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 
+import app.booking.router as booking_router_module
 from app.booking.router import resolve_session_identity
 from app.booking.service import (
     BookingAuthError,
@@ -242,6 +243,7 @@ def test_create_valid_reservation_via_json_and_ignore_forged_identity(
         ("empty_start", "", "2026-12-06T11:00:00+08:00"),
         ("blank_end", "2026-12-06T10:00:00+08:00", "   "),
         ("garbage_text", "not-a-timestamp", "2026-12-06T11:00:00+08:00"),
+        ("overflow_year_9999_utc", "9999-12-31T23:00:00Z", "9999-12-31T23:30:00Z"),
     ],
 )
 def test_invalid_time_windows_return_400_and_write_nothing(
@@ -439,55 +441,182 @@ def test_disabled_equipment_returns_409_and_missing_equipment_returns_404(
     assert _count_slots_and_audits(db_path) == (0, 0)
 
 
-@pytest.mark.parametrize(
-    ("slot_type", "attempt_start", "attempt_end"),
-    [
-        ("RESERVATION", "2026-12-06T10:00:00+08:00", "2026-12-06T12:00:00+08:00"),
-        ("RESERVATION", "2026-12-06T09:30:00+08:00", "2026-12-06T10:30:00+08:00"),
-        ("RESERVATION", "2026-12-06T11:30:00+08:00", "2026-12-06T12:30:00+08:00"),
-        ("MAINTENANCE", "2026-12-06T10:30:00+08:00", "2026-12-06T11:30:00+08:00"),
-        ("MAINTENANCE", "2026-12-06T09:30:00+08:00", "2026-12-06T12:30:00+08:00"),
-    ],
-)
+OVERLAP_SHAPES = [
+    ("exact_match", "2026-12-06T10:00:00+08:00", "2026-12-06T12:00:00+08:00"),
+    ("left_partial_overlap", "2026-12-06T09:30:00+08:00", "2026-12-06T10:30:00+08:00"),
+    ("right_partial_overlap", "2026-12-06T11:30:00+08:00", "2026-12-06T12:30:00+08:00"),
+    ("inner_contained_overlap", "2026-12-06T10:30:00+08:00", "2026-12-06T11:30:00+08:00"),
+    ("outer_enclosing_overlap", "2026-12-06T09:30:00+08:00", "2026-12-06T12:30:00+08:00"),
+]
+
+
+@pytest.mark.parametrize("slot_type", ["RESERVATION", "MAINTENANCE"])
+@pytest.mark.parametrize(("shape_id", "attempt_start", "attempt_end"), OVERLAP_SHAPES)
 def test_overlapping_active_reservation_or_maintenance_returns_409_while_cancelled_allows_rebook(
     client: TestClient,
     db_path: Path,
     seeded_lab: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
     slot_type: str,
+    shape_id: str,
     attempt_start: str,
     attempt_end: str,
 ) -> None:
+    """US-09 AC1 & AC3: Full 2 x 5 Cartesian coverage of RESERVATION/MAINTENANCE x 5 overlap shapes + cancel rebook."""
+    owner_id = seeded_lab["member_id"] if slot_type == "RESERVATION" else seeded_lab["admin_id"]
     with write_transaction(db_path) as conn:
         slot_id = int(
             conn.execute(
                 """
-                INSERT INTO time_slots (equipment_id, user_id, slot_type, status, start_time, end_time, created_at)
-                VALUES (?, ?, ?, 'ACTIVE', '2026-12-06T10:00:00+08:00', '2026-12-06T12:00:00+08:00', '2026-12-05T09:00:00+08:00')
+                INSERT INTO time_slots (
+                    equipment_id, user_id, slot_type, status, start_time, end_time, purpose, created_at
+                )
+                VALUES (?, ?, ?, 'ACTIVE', '2026-12-06T10:00:00+08:00', '2026-12-06T12:00:00+08:00', ?, '2026-12-05T09:00:00+08:00')
                 """,
-                (seeded_lab["equip_a"], seeded_lab["admin_id"], slot_type),
+                (seeded_lab["equip_a"], owner_id, slot_type, f"existing-{slot_type}"),
             ).lastrowid
         )
 
-    _login_cookie(client, db_path, seeded_lab["member_id"])
+    # Second member attempts overlapping booking via BOTH JSON and SSR Form;
+    # also guard get_equipment_for_booking to prove SSR 409 reuses transactional snapshot without extra DB read.
+    _login_cookie(client, db_path, seeded_lab["other_member_id"])
+
+    def _forbid_redundant_read(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        raise AssertionError("SSR 409 should reuse transactional equipment snapshot without extra read")
+
     with frozen_clock(FIXED_NOW):
-        conflict_resp = client.post(
+        conflict_json = client.post(
             f"/equipment/{seeded_lab['equip_a']}/book",
-            json={"start_time": attempt_start, "end_time": attempt_end},
+            json={"start_time": attempt_start, "end_time": attempt_end, "purpose": f"{shape_id}-json"},
         )
-    assert conflict_resp.status_code == 409
+        monkeypatch.setattr(booking_router_module, "get_equipment_for_booking", _forbid_redundant_read)
+        conflict_form = client.post(
+            f"/equipment/{seeded_lab['equip_a']}/book",
+            data={"start_time": attempt_start, "end_time": attempt_end, "purpose": f"{shape_id}-form"},
+        )
+
+    assert conflict_json.status_code == 409, f"{slot_type}/{shape_id} JSON expected 409"
+    json_body = conflict_json.json()
+    assert json_body["conflict_slot_type"] == slot_type
+    assert json_body["conflict_start_time"] == "2026-12-06T10:00:00+08:00"
+    assert json_body["conflict_end_time"] == "2026-12-06T12:00:00+08:00"
+
+    assert conflict_form.status_code == 409, f"{slot_type}/{shape_id} Form expected 409"
+    expected_keyword = "维护窗口" if slot_type == "MAINTENANCE" else "有效预约"
+    assert expected_keyword in json_body["detail"]
+    assert expected_keyword in conflict_form.text
     assert _count_slots_and_audits(db_path) == (1, 0)
 
-    # Once cancelled, the released interval can be booked immediately.
+    # Verify original ACTIVE slot was never altered or auto-cancelled (RULE-04).
+    with read_connection(db_path) as conn:
+        existing = conn.execute("SELECT status, slot_type FROM time_slots WHERE id = ?", (slot_id,)).fetchone()
+        assert existing["status"] == "ACTIVE"
+        assert existing["slot_type"] == slot_type
+
+    # US-09 AC3: Once cancelled, the released interval can be booked immediately by the new user.
     with write_transaction(db_path) as conn:
-        conn.execute("UPDATE time_slots SET status = 'CANCELLED' WHERE id = ?", (slot_id,))
+        conn.execute(
+            """
+            UPDATE time_slots
+            SET status = 'CANCELLED',
+                cancel_reason = '原计划变更释放时段',
+                cancelled_by = ?,
+                cancelled_at = '2026-12-05T09:10:00+08:00'
+            WHERE id = ?
+            """,
+            (owner_id, slot_id),
+        )
 
     with frozen_clock(FIXED_NOW):
         rebook_resp = client.post(
             f"/equipment/{seeded_lab['equip_a']}/book",
-            json={"start_time": attempt_start, "end_time": attempt_end},
+            data={"start_time": attempt_start, "end_time": attempt_end, "purpose": f"{shape_id}-rebook"},
         )
     assert rebook_resp.status_code == 200
+    assert "预约创建成功" in rebook_resp.text
     assert _count_slots_and_audits(db_path) == (2, 1)
+
+    with read_connection(db_path) as conn:
+        cancelled_row = conn.execute("SELECT status, cancel_reason FROM time_slots WHERE id = ?", (slot_id,)).fetchone()
+        new_row = conn.execute(
+            "SELECT user_id, slot_type, status, start_time, end_time FROM time_slots WHERE id != ?",
+            (slot_id,),
+        ).fetchone()
+        audit_row = conn.execute("SELECT actor_id, action, target_id FROM audit_logs").fetchone()
+        assert cancelled_row["status"] == "CANCELLED"
+        assert cancelled_row["cancel_reason"] == "原计划变更释放时段"
+        assert new_row["user_id"] == seeded_lab["other_member_id"]
+        assert new_row["slot_type"] == "RESERVATION"
+        assert new_row["status"] == "ACTIVE"
+        assert (new_row["start_time"], new_row["end_time"]) == (attempt_start, attempt_end)
+        assert audit_row["actor_id"] == seeded_lab["other_member_id"]
+        assert audit_row["action"] == "CREATE_RESERVATION"
+
+
+def test_adjacent_to_active_maintenance_and_multiple_cancelled_slots_succeed(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """RULE-03 & uq_time_slots_active_exact: Adjacent to MAINTENANCE [10:00, 12:00) and multiple CANCELLED duplicates succeed."""
+    equip_id = seeded_lab["equip_a"]
+    with write_transaction(db_path) as conn:
+        # Insert two historical CANCELLED slots on exact [10:00, 12:00) plus an ACTIVE MAINTENANCE on [10:00, 12:00)
+        for idx in range(2):
+            conn.execute(
+                """
+                INSERT INTO time_slots (
+                    equipment_id, user_id, slot_type, status, start_time, end_time,
+                    purpose, cancel_reason, cancelled_by, cancelled_at, created_at
+                )
+                VALUES (?, ?, 'RESERVATION', 'CANCELLED', '2026-12-06T10:00:00+08:00', '2026-12-06T12:00:00+08:00', ?, '改期', ?, '2026-12-05T09:05:00+08:00', '2026-12-05T09:00:00+08:00')
+                """,
+                (equip_id, seeded_lab["member_id"], f"hist-{idx}", seeded_lab["member_id"]),
+            )
+        maint_id = int(
+            conn.execute(
+                """
+                INSERT INTO time_slots (
+                    equipment_id, user_id, slot_type, status, start_time, end_time, purpose, created_at
+                )
+                VALUES (?, ?, 'MAINTENANCE', 'ACTIVE', '2026-12-06T10:00:00+08:00', '2026-12-06T12:00:00+08:00', '激光器校准', '2026-12-05T09:00:00+08:00')
+                """,
+                (equip_id, seeded_lab["admin_id"]),
+            ).lastrowid
+        )
+
+    _login_cookie(client, db_path, seeded_lab["other_member_id"])
+    with frozen_clock(FIXED_NOW):
+        # Immediately before maintenance: [09:00, 10:00) -> 200
+        r_before = client.post(
+            f"/equipment/{equip_id}/book",
+            json={"start_time": "2026-12-06T09:00:00+08:00", "end_time": "2026-12-06T10:00:00+08:00"},
+        )
+        # Immediately after maintenance: [12:00, 13:00) -> 200
+        r_after = client.post(
+            f"/equipment/{equip_id}/book",
+            json={"start_time": "2026-12-06T12:00:00+08:00", "end_time": "2026-12-06T13:00:00+08:00"},
+        )
+        assert (r_before.status_code, r_after.status_code) == (200, 200)
+
+        # Cancel maintenance and re-book exact [10:00, 12:00) even with 3 CANCELLED rows already at [10:00, 12:00)
+        with write_transaction(db_path) as conn:
+            conn.execute(
+                "UPDATE time_slots SET status = 'CANCELLED', cancel_reason = '提前完成校准' WHERE id = ?",
+                (maint_id,),
+            )
+
+        r_exact_rebook = client.post(
+            f"/equipment/{equip_id}/book",
+            json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T12:00:00+08:00"},
+        )
+        assert r_exact_rebook.status_code == 200
+
+    with read_connection(db_path) as conn:
+        active_count = int(conn.execute("SELECT COUNT(*) FROM time_slots WHERE status = 'ACTIVE'").fetchone()[0])
+        cancelled_count = int(conn.execute("SELECT COUNT(*) FROM time_slots WHERE status = 'CANCELLED'").fetchone()[0])
+        audit_count = int(conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0])
+    assert (active_count, cancelled_count, audit_count) == (3, 3, 3)
 
 
 def test_audit_failure_rolls_back_reservation_in_same_transaction(
@@ -642,34 +771,56 @@ def test_direct_service_exceptions_for_us09_reuse(
             )
 
 
+@pytest.mark.parametrize(
+    "invalid_equipment_id", ["E001", "\N{SUPERSCRIPT TWO}"], ids=["text", "digit-not-int"]
+)
 def test_non_integer_equipment_path_and_unauthenticated_html_post(
     client: TestClient,
     db_path: Path,
     seeded_lab: dict[str, Any],
+    invalid_equipment_id: str,
 ) -> None:
-    """Non-integer path IDs must authenticate first (302/401) and return 404 (not 422) when logged in."""
-    unauth_get = client.get("/equipment/E001/book", follow_redirects=False)
+    """Invalid path IDs must authenticate first and return 404 when logged in."""
+    booking_path = f"/equipment/{invalid_equipment_id}/book"
+    unauth_get = client.get(booking_path, follow_redirects=False)
     assert unauth_get.status_code == 302
     assert unauth_get.headers["location"].startswith("/login?next=")
 
     unauth_post_html = client.post(
-        "/equipment/E001/book",
+        booking_path,
         data={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
         headers={"Accept": "text/html,application/xhtml+xml"},
         follow_redirects=False,
     )
     assert unauth_post_html.status_code == 401
-    assert "请先登录" in unauth_post_html.text
+    assert "请先登录后再提交预约" in unauth_post_html.text
+    assert "未找到指定设备" not in unauth_post_html.text
 
     _login_cookie(client, db_path, seeded_lab["member_id"])
-    auth_get_bad = client.get("/equipment/E001/book")
+    auth_get_bad = client.get(booking_path)
     auth_post_bad = client.post(
-        "/equipment/E001/book",
+        booking_path,
         data={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
+    )
+    auth_post_bad_json = client.post(
+        booking_path,
+        json={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
+    )
+    missing_invalid_json = client.post(
+        "/equipment/99999/book",
+        json={"start_time": "", "end_time": ""},
+    )
+    missing_invalid_form = client.post(
+        "/equipment/99999/book",
+        data={"start_time": "", "end_time": ""},
     )
     assert auth_get_bad.status_code == 404
     assert "未找到指定设备" in auth_get_bad.text
     assert auth_post_bad.status_code == 404
+    assert auth_post_bad_json.status_code == 404
+    assert auth_post_bad_json.json() == {"detail": "设备不存在"}
+    assert missing_invalid_json.status_code == 404
+    assert missing_invalid_form.status_code == 404
     assert _count_slots_and_audits(db_path) == (0, 0)
 
 
@@ -778,3 +929,286 @@ def test_payload_edge_cases_and_revoked_session_version(
         )
     assert r_after_logout.status_code == 401
     assert _count_slots_and_audits(db_path) == (0, 0)
+
+
+def test_review_hardening_toctou_auth_deps_db_path_prefill_and_integrity_fallback(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cover blind-hunter edge cases: lock-time session_version TOCTOU, auth_deps, app.state.db_path, prefill & IntegrityError."""
+    import sqlite3
+    import sys
+    import types
+    from fastapi import HTTPException
+    from app.booking import service as booking_service
+    from app.db import init_db
+    from app.main import app as fastapi_app
+
+    equip_id = seeded_lab["equip_a"]
+    member_id = seeded_lab["member_id"]
+
+    # 1. Lock-time session_version TOCTOU check inside create_reservation
+    with write_transaction(db_path) as conn:
+        conn.execute("UPDATE users SET session_version = 2 WHERE id = ?", (member_id,))
+    with frozen_clock(FIXED_NOW), pytest.raises(BookingAuthError, match="登录会话已失效"):
+        create_reservation(
+            equipment_id=equip_id,
+            user_id=member_id,
+            start_time="2026-12-06T10:00:00+08:00",
+            end_time="2026-12-06T11:00:00+08:00",
+            expected_session_version=1,
+            db_path=db_path,
+        )
+    assert _count_slots_and_audits(db_path) == (0, 0)
+
+    # 2. Single query param ?start_time=... auto-aligns end_time (+60m), overflow query degrades cleanly, and max_start = max_end - 30m
+    _login_cookie(client, db_path, member_id)
+    with frozen_clock(FIXED_NOW):
+        single_q = client.get(f"/equipment/{equip_id}/book?start_time=2026-12-08T14:00")
+        assert single_q.status_code == 200
+        assert 'value="2026-12-08T14:00"' in single_q.text
+        assert 'value="2026-12-08T15:00"' in single_q.text
+        assert 'max="2026-12-12T08:30"' in single_q.text
+        assert 'max="2026-12-12T09:00"' in single_q.text
+
+        overflow_q = client.get(f"/equipment/{equip_id}/book?start_time=9999-12-31T23:00:00Z")
+        assert overflow_q.status_code == 200
+
+    # 3. Epic 1 app.auth.deps.get_current_user delegation (missing is_active allowed, None/0 rejected, 5xx propagated)
+    from app.auth import deps as real_auth_deps
+    original_get_current_user = real_auth_deps.get_current_user
+
+    class MinimalAuthUser:
+        def __init__(self, uid: int, *, include_active: bool = False, active_val: object = 1) -> None:
+            self.id = uid
+            self.username = "member_lhw"
+            self.display_name = "刘昊文"
+            self.role = "MEMBER"
+            if include_active:
+                self.is_active = active_val
+
+    monkeypatch.setattr(
+        real_auth_deps,
+        "get_current_user",
+        lambda _req: MinimalAuthUser(member_id, include_active=False),
+    )
+
+    with frozen_clock(FIXED_NOW):
+        delegated_ok = client.get(f"/equipment/{equip_id}/book")
+        assert delegated_ok.status_code == 200
+
+        monkeypatch.setattr(
+            real_auth_deps,
+            "get_current_user",
+            lambda _req: MinimalAuthUser(member_id, include_active=True, active_val=None),
+        )
+        delegated_none = client.post(
+            f"/equipment/{equip_id}/book",
+            json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T11:00:00+08:00"},
+        )
+        assert delegated_none.status_code == 401
+
+        def _raise_401(_req: object) -> None:
+            raise HTTPException(status_code=401, detail="unauth")
+
+        monkeypatch.setattr(real_auth_deps, "get_current_user", _raise_401)
+        assert client.get(f"/equipment/{equip_id}/book", follow_redirects=False).status_code == 302
+
+        def _raise_503(_req: object) -> None:
+            raise HTTPException(status_code=503, detail="maintenance")
+
+        monkeypatch.setattr(real_auth_deps, "get_current_user", _raise_503)
+        assert client.get(f"/equipment/{equip_id}/book").status_code == 503
+
+    monkeypatch.setattr(real_auth_deps, "get_current_user", original_get_current_user)
+
+    # 4. request.app.state.db_path override (architecture.md §5)
+    alt_db = tmp_path / "alt_state.db"
+    init_db(alt_db)
+    with frozen_clock(FIXED_NOW), write_transaction(alt_db) as conn:
+        alt_uid = create_user(conn, username="alt_u", display_name="Alt", password="AltPass#123")
+        ts = now_iso()
+        alt_eq = int(
+            conn.execute(
+                "INSERT INTO equipment (code, name, status, created_at, updated_at) VALUES ('ALT-1', '状态注入设备', 'AVAILABLE', ?, ?)",
+                (ts, ts),
+            ).lastrowid
+        )
+    fastapi_app.state.db_path = alt_db
+    try:
+        client.cookies.set(SESSION_COOKIE_NAME, _make_session_token(alt_db, alt_uid))
+        with frozen_clock(FIXED_NOW):
+            alt_resp = client.post(
+                f"/equipment/{alt_eq}/book",
+                json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T11:00:00+08:00"},
+            )
+        assert alt_resp.status_code == 200
+        assert _count_slots_and_audits(alt_db) == (1, 1)
+        assert _count_slots_and_audits(db_path) == (0, 0)
+    finally:
+        delattr(fastapi_app.state, "db_path")
+
+    # 5. Defensive uq_time_slots_active_exact IntegrityError fallback preserves conflict_slot & MAINTENANCE label
+    with write_transaction(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO time_slots (equipment_id, user_id, slot_type, status, start_time, end_time, created_at)
+            VALUES (?, ?, 'MAINTENANCE', 'ACTIVE', '2026-12-06T10:00:00+08:00', '2026-12-06T12:00:00+08:00', '2026-12-05T09:00:00+08:00')
+            """,
+            (equip_id, seeded_lab["admin_id"]),
+        )
+
+    real_write_tx = booking_service.write_transaction
+    from contextlib import contextmanager
+
+    class _RaceSimConn:
+        """Simulate pre-check returning None once, then INSERT hitting uq_time_slots_active_exact."""
+
+        def __init__(self, inner: sqlite3.Connection) -> None:
+            self._inner = inner
+            self._skipped_first_conflict_select = False
+
+        def execute(self, sql: str, params: tuple[Any, ...] = ()) -> Any:
+            if "FROM time_slots" in sql and not self._skipped_first_conflict_select:
+                self._skipped_first_conflict_select = True
+
+                class _EmptyCursor:
+                    @staticmethod
+                    def fetchone() -> None:
+                        return None
+
+                return _EmptyCursor()
+            return self._inner.execute(sql, params)
+
+    @contextmanager
+    def _simulated_race_tx(target_db: Path | str | None = None):
+        with real_write_tx(target_db) as real_conn:
+            yield _RaceSimConn(real_conn)
+
+    monkeypatch.setattr(booking_service, "write_transaction", _simulated_race_tx)
+    with frozen_clock(FIXED_NOW), pytest.raises(SlotConflictError) as exc_info:
+        create_reservation(
+            equipment_id=equip_id,
+            user_id=member_id,
+            start_time="2026-12-06T10:00:00+08:00",
+            end_time="2026-12-06T12:00:00+08:00",
+            db_path=db_path,
+        )
+    assert "维护窗口" in exc_info.value.message
+    assert exc_info.value.conflict_slot is not None
+    assert exc_info.value.conflict_slot["slot_type"] == "MAINTENANCE"
+
+
+def test_pr_review_regressions_latest_slot_prefill_clamp_int64_overflow_and_surrogates(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """Cover PR #10 & PR #13 review items:
+    1. Latest legal start_time (08:30 before 09:00 +7d ceiling) clamps prefilled end_time to 09:00 and books 200.
+    2. Equipment IDs exceeding SQLite signed INT64 max return 404 (never OverflowError 500) on GET/POST & service.
+    3. Lone UTF-16 surrogates in purpose return 400 BookingValidationError (never UnicodeEncodeError 500).
+    4. Non-existent equipment IDs combined with invalid payloads consistently return 404 across HTML & JSON.
+    """
+    from app.booking.service import get_equipment_for_booking, validate_purpose
+
+    equip_id = seeded_lab["equip_a"]
+    member_id = seeded_lab["member_id"]
+    _login_cookie(client, db_path, member_id)
+
+    # 1. Latest legal start_time prefill clamping (FIXED_NOW = 2026-12-05T09:00 -> ceiling 2026-12-12T09:00)
+    with frozen_clock(FIXED_NOW):
+        latest_page = client.get(f"/equipment/{equip_id}/book?start_time=2026-12-12T08:30")
+        assert latest_page.status_code == 200
+        assert 'name="start_time"' in latest_page.text
+        assert 'value="2026-12-12T08:30"' in latest_page.text
+        assert 'value="2026-12-12T09:00"' in latest_page.text
+        assert 'value="2026-12-12T09:30"' not in latest_page.text
+
+        submit_latest = client.post(
+            f"/equipment/{equip_id}/book",
+            data={
+                "start_time": "2026-12-12T08:30",
+                "end_time": "2026-12-12T09:00",
+                "purpose": "最晚合法30分钟窗口表单回归",
+            },
+        )
+        assert submit_latest.status_code == 200
+        assert "预约创建成功" in submit_latest.text
+    assert _count_slots_and_audits(db_path) == (1, 1)
+
+    # 2. SQLite signed INT64 overflow equipment_id (> 2**63 - 1) -> 404 everywhere
+    huge_id = str((1 << 63) + 42)
+    with frozen_clock(FIXED_NOW):
+        assert client.get(f"/equipment/{huge_id}/book").status_code == 404
+        assert client.get(f"/equipment/{huge_id}/book", headers={"Accept": "application/json"}).status_code == 404
+        assert (
+            client.post(
+                f"/equipment/{huge_id}/book",
+                data={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                f"/equipment/{huge_id}/book",
+                json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T11:00:00+08:00"},
+            ).status_code
+            == 404
+        )
+        with pytest.raises(EquipmentNotFoundError):
+            get_equipment_for_booking(int(huge_id), db_path=db_path)
+        with pytest.raises(EquipmentNotFoundError):
+            create_reservation(
+                equipment_id=int(huge_id),
+                user_id=member_id,
+                start_time="2026-12-06T10:00:00+08:00",
+                end_time="2026-12-06T11:00:00+08:00",
+                db_path=db_path,
+            )
+
+    # 3. Unencodable UTF-16 lone surrogate in purpose -> 400 BookingValidationError, zero DB writes
+    with pytest.raises(BookingValidationError, match="代理字符"):
+        validate_purpose("bad\ud800surrogate")
+    with frozen_clock(FIXED_NOW), pytest.raises(BookingValidationError, match="代理字符"):
+        create_reservation(
+            equipment_id=equip_id,
+            user_id=member_id,
+            start_time="2026-12-06T10:00:00+08:00",
+            end_time="2026-12-06T11:00:00+08:00",
+            purpose="bad\udfffvalue",
+            db_path=db_path,
+        )
+
+    # 4. Non-existent equipment ID + invalid payload -> consistent 404 across HTML & JSON
+    with frozen_clock(FIXED_NOW):
+        html_missing_bad_json = client.post(
+            "/equipment/999999/book",
+            content="{malformed",
+            headers={"Content-Type": "application/json", "Accept": "text/html"},
+        )
+        json_missing_bad_json = client.post(
+            "/equipment/999999/book",
+            content="{malformed",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+        )
+        html_missing_dup = client.post(
+            "/equipment/999999/book",
+            content="start_time=bad&start_time=dup",
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "text/html"},
+        )
+        json_missing_dup = client.post(
+            "/equipment/999999/book",
+            content="start_time=bad&start_time=dup",
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        )
+    assert (
+        html_missing_bad_json.status_code,
+        json_missing_bad_json.status_code,
+        html_missing_dup.status_code,
+        json_missing_dup.status_code,
+    ) == (404, 404, 404, 404)
+    assert _count_slots_and_audits(db_path) == (1, 1)
