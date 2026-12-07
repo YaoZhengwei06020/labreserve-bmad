@@ -166,3 +166,12 @@
 - **判断与依据**：**否决 / 修改**。依据 `FR-06`、`BR-06`、`BR-08`、`ADR-004`、`ADR-006`、`RULE-01`、`RULE-04`、`RULE-07`、`RULE-08`：① 盲目翻转在管理员双击按钮或双标签页重复点击“停用设备”时会将刚停用的设备意外重新启用，存在误操作风险；必须强制显式传入目标状态 `status ∈ {AVAILABLE, DISABLED}`，并在 `write_transaction()` 的 `BEGIN IMMEDIATE` 锁内校验幂等——当现态已等于目标态时直接成功返回（`changed=false`），保留原 `updated_at` 且**禁止新增重复审计日志**；② 停用事务严禁触碰 `time_slots` 表（`RULE-04`），确保未来有效预约与维护 100% 保留、历史 `CANCELLED` 记录在重新启用后永不复活，同时在详情页无论未来占用为 `> 0` 还是 `0` 均明确呈现停用警告与保留条数；③ 通过 `starlette.concurrency.run_in_threadpool` 将 `BEGIN IMMEDIATE` 写事务移出 ASGI 事件循环，避免停用设备与并发预约争用 SQLite 写锁时阻塞事件循环；④ 未登录 `POST /equipment/{id}/status` 将 `next` 归一为 `GET` 可达的 `/equipment/{id}`（非法 ID 归一为 `/equipment`），防止登录后重定向触发 `HTTP 405`。
 - **结果**：在 `app/equipment/service.py` 新增 `validate_status_change()`、复用 `_count_future_active_slots()` 并实现 `set_equipment_status()`；在 `app/equipment/router.py` 新增兼容 HTML 表单与 JSON 的 `POST /equipment/{id}/status`；在 `app/templates/equipment/detail.html` 增加管理员显式目标状态表单与全覆盖停用提示；在 `tests/test_equipment.py` 新增 6 项 `US-06` 验收、跨模块 `409` 预约阻断、幂等防重复审计与原子回滚回归用例。
 - **事后验证**：全量 `pytest` 共 **104 passed, 1 skipped, 0 failed**（`tests/test_equipment.py` 19 项全部通过，唯一跳过项仍为等待 `US-07` 日程路由的 `NFR-02` 真实页测试），生成脱敏测试报告 `docs/evidence/test-reports/yzw-us06.xml`；郑焰已完成交叉复核并确认本决策，PR #11 经批准后以 merge commit `41be3dc` 合入 `main`。
+
+## D-017  2026-12-07  将预约取消的权限、幂等判断和审计放入同一写事务
+
+- **参与者** 罗永煌（复核：刘昊文，待确认）
+- **触发** `bmad-build` 实施 `US-10`（`4-1-my-reservations-and-cancel`）时，需要确定重复提交及进入事务前后状态变化的处理顺序。
+- **智能体备选建议** 在事务前读取预约状态，已取消时快速返回成功，只有新的取消才打开写事务，以减少无效锁请求。
+- **判断与依据** **修改**。按照 `FR-11`、`BR-08`、`ADR-004`、`ADR-006`、`RULE-05`、`RULE-07` 和 `RULE-08`，幂等成功必须在权限校验之后。事务外的状态也可能在等待 SQLite 写锁时过期。先取得 `BEGIN IMMEDIATE` 写锁，再复核账号状态、会话代次、成员角色与预约归属。本人重复取消直接成功并保留首次元数据。首次取消在锁内判断开始时间，用同一连接更新 `CANCELLED` 并写 `CANCEL_RESERVATION`。
+- **结果** 新增个人预约列表与自主取消入口。首次成功后原记录退出有效占用，仍保留在个人历史。取消原因记录为“成员自主取消”。
+- **事后验证** `tests/test_governance.py` 专项 13 项通过。真实接口覆盖越权访问已取消记录、开始时刻、两次并发提交只写一条审计、审计插入后异常导致两笔写入同回滚，以及取消后其他成员可重约。 [测试报告](docs/evidence/test-reports/ly-us10.xml) · [BMAD 会话摘录](docs/evidence/bmad-sessions/LuoYonghuang-US10/summary.md)
