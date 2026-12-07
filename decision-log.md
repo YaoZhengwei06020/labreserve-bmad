@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录总计 **16 / 15** 条（其中**否决或实质修改 AI 建议** **16 / 5** 条）；个人分摊（每人 ≥4 条）仍待后续真实开发补齐（当前主决策分布：姚政伟 10、郑焰 3、刘昊文 3、罗永煌 0，严禁为凑数编造记录）。
+> **当前进度**：正式记录总计 **17 / 15** 条（其中**否决或实质修改 AI 建议** **17 / 5** 条）；个人分摊仍需补齐（当前主决策分布：姚政伟 10、郑焰 4、刘昊文 3、罗永煌 0，严禁为凑数编造记录）。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -118,7 +118,7 @@
 
 ## D-011  2026-12-04  否决 FastAPI 默认 Form 422 校验与盲目 PRG 跳转，采用显式载荷解析与状态码保持 SSR 渲染
 
-- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **参与者**：刘昊文（复核：罗永煌，已确认 2026-12-07）
 - **触发**：`bmad-build` 第 1 轮（Story：`US-08` `3-2-create-reservation`）
 - **智能体的建议**：AI 默认按 FastAPI 常规写法将 `POST /equipment/{id}/book` 声明为 `equipment_id: int` 路径绑定 + `Form(...)` 必填参数，在预约创建成功后返回 `302/303` 重定向至 `/equipment/{id}` 或 `/my-bookings`，并直接调用当时 `main` 基线上的 `app.clock.parse_iso()`（底层 `datetime.fromisoformat()`）解析时间输入，理由是符合框架默认习惯与标准 Web 表单 PRG 模式。
 - **判断与依据**：**否决 / 修改**。依据 `FR-02`、`FR-08`、`FR-09`、`FR-10`、`NFR-03`、`ADR-001`、`RULE-02`、`RULE-05`、`RULE-09`、`RULE-10` 及多人并行分支约束：① FastAPI 默认路径整数转换与 `Form(...)` 绑定会在进入鉴权与业务规则前直接抛出 `HTTP 422`，既使未登录访问 `/equipment/E001/book` 绕过 `302`/`401` 鉴权门禁（违反 `FR-02`/`NFR-03`），又使缺失字段或 JSON 请求返回 `422` 而非 `FR-09`/`US-08` 强制要求的 `HTTP 400`；② Sprint 1 并行开发期间 Epic 2（`/equipment/{id}`）与 Epic 4（`/my-bookings`）尚未合入且 `base.html` 无 Flash 会话存储，盲目 `302` 跳转会导致 `TestClient` 默认跟随跳转触发 `404` 并丢失预约编号回执；③ 在 `fix/epic3-iso-slot-guard` 合入前，Python 3.11 的 `fromisoformat("2026-12-06")` 会将不含时间部分的纯日期串静默解析为 `00:00:00`，绕过 30 分钟粒度校验；同时 `<input type="datetime-local">` 无法回显带 `+08:00` 偏移的字符串。因此修改为：先执行兼容 `int` 与 `SessionPayload`（含 `session_version` 代次核验）的服务端鉴权，再显式解析表单/JSON 载荷；在 `BEGIN IMMEDIATE` 锁前完成静态格式、秒位、时长与半点粒度校验，锁内完成可控时钟窗口、设备门禁与区间互斥校验；按内容协商直接返回保持精确状态码（`200`/`400`/`404`/`409`）的 SSR 页面或 JSON，并将回填值归一化为 `YYYY-MM-DDTHH:MM`。
@@ -176,3 +176,12 @@
 - **判断与依据**：**否决 / 修改**。依据 `FR-10`、`BR-05`、`NFR-01`、`ADR-002`、`ADR-003`、`ADR-004`、`RULE-01`、`RULE-03` 与表结构约束（`app/schema.sql`）：① 在 FastAPI `async def` 路由内直接同步执行 SQLite `BEGIN IMMEDIATE` 会阻塞单 ASGI 事件循环并在协程层串行化调用，且 SSR `409` 分支在事务外重查设备会在 20 线程冲突风暴下凭空放大 19 次多余连接竞争；② 多线程共享单个 `TestClient` 会共用同一个 `CookieJar` 与客户端状态，无法真实模拟 20 名独立登录成员同时发包；③ `time_slots` 表建有 `uq_time_slots_active_exact UNIQUE(equipment_id, start_time, end_time) WHERE status = 'ACTIVE'` 部分唯一索引，若压测仅发送完全相同的 `(start_time, end_time)`，即使区间重叠锁逻辑在部分重叠场景失效也会被唯一索引兜底掩盖（假阳性）。因此修改为：在 `app/booking/router.py` 通过 `run_in_threadpool` 将同步 SQLite 读写卸载至工作线程池，在 `BookingError`/`SlotConflictError` 携带事务内 `equipment` 与冲突区间快照消除 `409` 二次读库；在 `tests/test_nfr_concurrency.py` 使用真实磁盘 WAL 文件、20 个独立账号与 20 个独立 `TestClient` + `Barrier(20)`，同时覆盖连续 5 轮完全相同时段抢占、连续 5 轮含公共核心 `[11:00, 11:30)` 的 10 种异构区间两两重叠抢占、维护窗口并发拦截与取消释放重抢、以及单 ASGI 事件循环 20 协程并发验证。
 - **结果**：基于分支 `feat/us09-concurrent-reservation`（状态流转提交 `8930145`）完善 `app/booking/service.py`、`app/booking/router.py` 与 `app/templates/booking/create.html`（含锁内 `session_version` TOCTOU 复核、时区溢出防护、超 `INT64` 设备 ID `404`、UTF-16 代理字符拦截及最晚时段预填结束时间窗口裁剪）；扩充 `tests/test_booking.py`（共 52 项用例）；新增 `tests/test_nfr_concurrency.py`（6 项并发与事件循环卸载验证套件）并归档实测证据 `docs/evidence/test-reports/lhw-us09-nfr01.json`、`lhw-us09-nfr01-report.md`、`lhw-us09-nfr01.xml` 及全仓报告 `lhw-us09.xml`。
 - **事后验证**：与 `origin/main`（`3a77e8b`，已合入 `US-01`、`US-02`、`US-04`、`US-05`、`US-06` 及 PR #13）集成并完成 PR #10 首轮交叉评审修订后，全仓 `pytest`（`119 passed, 1 skipped`）与连续多轮 20 并发压测 100% 通过（每轮严格 `1` 次 `HTTP 200`、`19` 次 `HTTP 409`、`0` 次 `500` 或 `database is locked`，外部持有 `BEGIN IMMEDIATE` 写锁期间单事件循环 `/health` 探活即时返回 `200`），同时闭环验证了架构决策 `D-006` 与 `D-007`。
+
+## D-017  2026-12-07  修改 Sprint 1 收口判定，要求测试绿灯与评审/合并事件链同时成立
+
+- **参与者**：郑焰（复核：姚政伟，待确认）
+- **触发**：Sprint 1 收口集成验证（`US-08`、`US-09`、`NFR-01`）
+- **智能体的建议**：既然 `main` 上六条 Story 的代码与 121 项自动化测试均已存在，可仅凭测试绿灯直接把 US-08/US-09 和 Sprint 1 全部置为 `done`。
+- **判断与依据**：**修改**。依据 `PROJECT_PLAN.md` 的 Sprint 1 收口定义、`RULE-10` 及课程对真实 PR 交叉评审的要求：`done` 必须同时具备实现、自动化证据、评审意见处理和合并记录。PR #10 的罗永煌曾提出 `CHANGES_REQUESTED`，作者在 `31b1dba` 修复后由罗伯特本人在最终提交上执行合并，故以“评审提出修改 → 修复 → 同一评审人合并”作为闭环证据；US-08 的剩余非法 ID 修复 PR #15 再由郑焰额外复核并合并。该判定保留原 Review 事件，不伪造不存在的 Approve。
+- **结果**：核验主分支 `61b8a3f`，将 Sprint 1、US-08、US-09 与 NFR-01 推进为 `done`；生成 `docs/evidence/test-reports/sprint1-closeout.xml` 和郑焰 Sprint 1 收口报告。
+- **事后验证**：最终全量 `pytest` 共 **121 项：120 passed、1 skipped、0 failed**；唯一跳过项为等待 US-07 日程页的 NFR-02 性能测试。Sprint 1 核心闭环“登录 → 设备目录 → 合法预约 → 20 线程并发防双订”全部通过。
