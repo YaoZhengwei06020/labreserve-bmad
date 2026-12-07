@@ -4,7 +4,7 @@ type: 'feature'
 created: '2026-12-05'
 status: 'done'
 route: 'oneshot'
-review_loop_iteration: 0
+review_loop_iteration: 1
 context:
   - '{project-root}/_bmad-output/planning-artifacts/project-context.md'
   - '{project-root}/_bmad-output/implementation-artifacts/epic-3-context.md'
@@ -27,7 +27,7 @@ context:
 - 优化 `app/booking/service.py` 与 `app/booking/router.py`：为 `BookingError` 及 `SlotConflictError` 挂载事务内 `equipment` 快照与冲突区间元数据（含确定性 `ORDER BY start_time ASC, id ASC LIMIT 1`），消除 SSR `409` 重绘时的事务外二次读库；在异步路由中通过 `fastapi.concurrency.run_in_threadpool` 卸载同步 SQLite 读写，避免阻塞单 ASGI 事件循环并确保并发请求在工作线程层真实竞争 `BEGIN IMMEDIATE` 写锁。
 - 扩充 `tests/test_booking.py`：将重叠冲突测试升级为 `RESERVATION` / `MAINTENANCE` × 全部 5 种区间重叠（完全相同、左偏部分重叠、右偏部分重叠、内部包含、外部包络）共 10 组完整笛卡尔参数化覆盖，同时断言表单与 JSON 双通道 `409`、事务快照零额外读库、原记录不被静默修改（`RULE-04`）及取消释放后新用户重约成功；补充与有效维护首尾相接及多条已取消同区间历史记录下的重约测试（共 49 项通过）。
 - 新增 `tests/test_nfr_concurrency.py`：基于真实磁盘 SQLite WAL 文件、20 个独立启用成员与 20 个独立 `TestClient` + `threading.Barrier(20)`，完成连续 5 轮同区间抢占、连续 5 轮含公共核心 `[11:00, 11:30)` 的 10 种异构重叠区间抢占（排除 `uq_time_slots_active_exact` 假阳性掩蔽）、有效维护拦截与取消后 20 线程重抢、单 ASGI 事件循环 20 协程并发压测及服务层直调 `create_reservation`（含同用户双击重提）20 线程 5 轮压测；归档 `docs/evidence/test-reports/lhw-us09-nfr01.json`、`lhw-us09-nfr01-report.md`、`lhw-us09-nfr01.xml` 与全仓回归报告 `lhw-us09.xml`，并在 `decision-log.md` 记录工程决策 `D-016`（合入 `origin/main` PR #6~#13 后顺延）。
-- 根据 `blind-hunter` 独立静态盲审 14 项发现完成加固：捕获远期时区折算 `OverflowError` 防止 `9999-12-31T23:00:00Z` 触发 `500`；在 `create_reservation` 写锁内原子复核 `expected_session_version` 闭合并发登出 TOCTOU 窗口；完善 `app.auth.deps.get_current_user` 委托兼容性与 `app.state.db_path` 透传；修正未登录 HTML `POST` `401` 模板标题与跳转提示；统一无效正整数设备 ID 在 JSON 与 SSR 下的 `404` 行为；补全 `uq_time_slots_active_exact` 兜底分支的冲突类型查询与单测；消除 `LABRESERVE_NFR01_ROUNDS` 大轮次时间溢出并补齐全部并发套件的响应体与 `audit_logs` 1:1 强一致断言。
+- 响应罗永煌在 PR #10 与 PR #13 的交叉评审意见完成第 1 轮修订（合入 `origin/main` `3a77e8b`）：① 新增 `auto_end_datetime_local_for_start()` 将单传合法 `start_time` 时的默认预填结束时间裁剪在 7 天预约窗口上界内（如最晚合法起点 `08:30` 自动预填 `09:00` 而非越界的 `09:30`）；② 在 `tests/test_nfr_concurrency.py` 新增外部线程持有 `BEGIN IMMEDIATE` 写锁场景下的确定性回归测试，验证预约写事务阻塞等待锁期间同一 ASGI 事件循环仍可即时响应 3 次 `GET /health`；③ 补齐超 SQLite 有符号 64 位整数上限设备 ID 返回 `404`、`purpose` 非法 UTF-16 代理字符返回 `400` 及不存在设备合并非法载荷 HTML/JSON 一致返回 `404` 的防护与回归测试，全仓 `pytest` 更新为 `119 passed, 1 skipped`。
 
 ## Review Triage Log
 

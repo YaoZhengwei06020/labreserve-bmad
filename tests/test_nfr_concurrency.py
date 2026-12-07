@@ -895,3 +895,134 @@ def test_nfr01_service_direct_20_threads_5_rounds_and_same_user_burst(
         "round_wall_ms": round_wall_ms,
     }
     _flush_report_if_requested()
+
+
+def test_nfr01_write_transaction_offloaded_so_event_loop_progresses_under_sqlite_lock(
+    concurrency_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deterministically prove POST /equipment/{id}/book offloads SQLite BEGIN IMMEDIATE from the ASGI event loop.
+
+    While an external connection holds BEGIN IMMEDIATE on the real SQLite WAL file, an in-flight
+    booking request waiting inside SQLite busy_timeout must NOT stall other coroutines (/health)
+    on the same ASGI event loop.
+    """
+    from contextlib import contextmanager
+    import anyio
+    import httpx
+    from app.booking import service as booking_service
+    from app.db import connect
+
+    db_file: Path = concurrency_env["db_file"]
+    tokens: dict[int, str] = concurrency_env["tokens"]
+    uid: int = concurrency_env["member_ids"][0]
+
+    with frozen_clock(FIXED_NOW), write_transaction(db_file) as conn:
+        ts = now_iso()
+        equip_id = int(
+            conn.execute(
+                """
+                INSERT INTO equipment (code, name, location, description, status, created_at, updated_at)
+                VALUES ('E-LOOP-OFFLOAD', '事件循环卸载验证仪', '306室', '确定性写锁阻塞验证', 'AVAILABLE', ?, ?)
+                """,
+                (ts, ts),
+            ).lastrowid
+        )
+
+    external_lock_held = threading.Event()
+    release_external_lock = threading.Event()
+    entered_write_tx = threading.Event()
+    holder_errors: list[str] = []
+
+    real_write_transaction = booking_service.write_transaction
+
+    @contextmanager
+    def _signaling_write_transaction(target_db: Path | str | None = None):
+        entered_write_tx.set()
+        with real_write_transaction(target_db) as tx_conn:
+            yield tx_conn
+
+    monkeypatch.setattr(booking_service, "write_transaction", _signaling_write_transaction)
+
+    def _hold_external_begin_immediate() -> None:
+        conn = connect(db_file)
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            external_lock_held.set()
+            release_external_lock.wait(timeout=4.0)
+        except Exception as exc:  # pragma: no cover
+            holder_errors.append(repr(exc))
+        finally:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            conn.close()
+
+    holder_thread = threading.Thread(target=_hold_external_begin_immediate, daemon=True)
+    holder_thread.start()
+    assert external_lock_held.wait(timeout=2.0), "External writer failed to acquire BEGIN IMMEDIATE"
+
+    booking_finished = False
+    health_statuses_while_locked: list[int] = []
+    booking_response_holder: list[httpx.Response] = []
+
+    async def _verify_on_single_event_loop() -> None:
+        nonlocal booking_finished
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as async_client:
+
+            async def _blocked_booking_request() -> None:
+                nonlocal booking_finished
+                resp = await async_client.post(
+                    f"/equipment/{equip_id}/book",
+                    json={
+                        "start_time": "2026-12-06T14:00:00+08:00",
+                        "end_time": "2026-12-06T15:00:00+08:00",
+                        "purpose": "prove-offload",
+                    },
+                    headers={"Cookie": f"{SESSION_COOKIE_NAME}={tokens[uid]}"},
+                )
+                booking_response_holder.append(resp)
+                booking_finished = True
+
+            async def _concurrent_event_loop_probe() -> None:
+                for _ in range(100):
+                    if entered_write_tx.is_set():
+                        break
+                    await anyio.sleep(0.01)
+                assert entered_write_tx.is_set(), "Booking worker never reached write_transaction"
+                await anyio.sleep(0.03)
+
+                assert not release_external_lock.is_set()
+                assert not booking_finished
+                for _ in range(3):
+                    health_resp = await async_client.get("/health")
+                    health_statuses_while_locked.append(health_resp.status_code)
+                assert not booking_finished
+
+                release_external_lock.set()
+
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(_blocked_booking_request)
+                tg.start_soon(_concurrent_event_loop_probe)
+
+    t0 = perf_counter_ns()
+    try:
+        with frozen_clock(FIXED_NOW):
+            anyio.run(_verify_on_single_event_loop)
+    finally:
+        release_external_lock.set()
+        holder_thread.join(timeout=2.0)
+    wall_ms = round((perf_counter_ns() - t0) / 1_000_000.0, 3)
+
+    assert holder_errors == []
+    assert health_statuses_while_locked == [200, 200, 200]
+    assert len(booking_response_holder) == 1
+    assert booking_response_holder[0].status_code == 200
+
+    _COLLECTED_SUITE_METRICS["event_loop_offload_under_write_lock"] = {
+        "health_probes_while_locked": len(health_statuses_while_locked),
+        "all_probes_200_before_unlock": True,
+        "booking_status_after_unlock": booking_response_holder[0].status_code,
+        "wall_ms": wall_ms,
+    }
+    _flush_report_if_requested()

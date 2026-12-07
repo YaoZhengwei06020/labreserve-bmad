@@ -18,6 +18,7 @@ from app.config import (
 from app.db import read_connection, record_audit, write_transaction
 
 MAX_PURPOSE_LENGTH = 500
+SQLITE_MAX_INT64 = (1 << 63) - 1
 
 # Require explicit YYYY-MM-DD date AND HH:MM(:SS) time; reject date-only strings,
 # week dates, compact ISO strings, and fractional sub-second timestamps.
@@ -115,6 +116,10 @@ def validate_purpose(raw: object) -> str:
         return ""
     if not isinstance(raw, str):
         raise BookingValidationError("预约用途格式无效")
+    try:
+        raw.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise BookingValidationError("预约用途包含非法 Unicode 代理字符") from exc
     if any((ord(ch) < 32 and ch not in ("\t", "\n", "\r")) or ord(ch) == 127 for ch in raw):
         raise BookingValidationError("预约用途包含非法控制字符")
     cleaned = raw.strip()
@@ -180,7 +185,12 @@ def get_equipment_for_booking(
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Fetch equipment metadata for rendering the booking page or raise 404."""
-    if equipment_id <= 0:
+    if (
+        not isinstance(equipment_id, int)
+        or isinstance(equipment_id, bool)
+        or equipment_id <= 0
+        or equipment_id > SQLITE_MAX_INT64
+    ):
         raise EquipmentNotFoundError("设备不存在")
     with read_connection(db_path) as conn:
         row = conn.execute(
@@ -196,6 +206,30 @@ def get_equipment_for_booking(
     return dict(row)
 
 
+def _aligned_window_max_end(ref_now: datetime) -> datetime:
+    """Return the latest 30-minute aligned end_time <= ref_now + MAX_ADVANCE_DAYS."""
+    max_dt = (ref_now + timedelta(days=MAX_ADVANCE_DAYS)).replace(second=0, microsecond=0)
+    return max_dt - timedelta(minutes=max_dt.minute % SLOT_GRANULARITY_MINUTES)
+
+
+def auto_end_datetime_local_for_start(
+    parsed_start: datetime,
+    *,
+    current_time: datetime | None = None,
+) -> str:
+    """Compute default end_time (+60m) for a given start_time, clamped to the 7-day booking ceiling."""
+    ref_now = to_shanghai(current_time) if current_time is not None else now()
+    start_sh = to_shanghai(parsed_start)
+    max_end_dt = _aligned_window_max_end(ref_now)
+    min_valid_end = start_sh + timedelta(minutes=MIN_BOOKING_MINUTES)
+    preferred_end = start_sh + timedelta(minutes=60)
+    if preferred_end > max_end_dt and max_end_dt >= min_valid_end:
+        chosen_end = max_end_dt
+    else:
+        chosen_end = preferred_end
+    return chosen_end.strftime("%Y-%m-%dT%H:%M")
+
+
 def default_booking_slot_inputs(current_time: datetime | None = None) -> tuple[str, str]:
     """Compute next aligned 60-minute slot in YYYY-MM-DDTHH:MM format with >=5 min lead buffer."""
     ref_now = to_shanghai(current_time) if current_time is not None else now()
@@ -206,8 +240,8 @@ def default_booking_slot_inputs(current_time: datetime | None = None) -> tuple[s
     start_dt = base + timedelta(minutes=delta_minutes)
     if start_dt <= ref_now:
         start_dt += timedelta(minutes=SLOT_GRANULARITY_MINUTES)
-    end_dt = start_dt + timedelta(minutes=60)
-    return start_dt.strftime("%Y-%m-%dT%H:%M"), end_dt.strftime("%Y-%m-%dT%H:%M")
+    end_str = auto_end_datetime_local_for_start(start_dt, current_time=ref_now)
+    return start_dt.strftime("%Y-%m-%dT%H:%M"), end_str
 
 
 def window_bounds_datetime_local(current_time: datetime | None = None) -> tuple[str, str]:
@@ -272,9 +306,19 @@ def create_reservation(
     Designed to be called both by the HTTP router (US-08) and directly by concurrent
     worker threads in US-09 / NFR-01 tests.
     """
-    if equipment_id <= 0:
+    if (
+        not isinstance(equipment_id, int)
+        or isinstance(equipment_id, bool)
+        or equipment_id <= 0
+        or equipment_id > SQLITE_MAX_INT64
+    ):
         raise EquipmentNotFoundError("设备不存在")
-    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
+    if (
+        not isinstance(user_id, int)
+        or isinstance(user_id, bool)
+        or user_id <= 0
+        or user_id > SQLITE_MAX_INT64
+    ):
         raise BookingValidationError("无效的预约用户身份")
     if expected_session_version is not None and (
         not isinstance(expected_session_version, int)

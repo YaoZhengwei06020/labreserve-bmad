@@ -1089,3 +1089,115 @@ def test_review_hardening_toctou_auth_deps_db_path_prefill_and_integrity_fallbac
     assert "维护窗口" in exc_info.value.message
     assert exc_info.value.conflict_slot is not None
     assert exc_info.value.conflict_slot["slot_type"] == "MAINTENANCE"
+
+
+def test_pr_review_regressions_latest_slot_prefill_clamp_int64_overflow_and_surrogates(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """Cover PR #10 & PR #13 review items:
+    1. Latest legal start_time (08:30 before 09:00 +7d ceiling) clamps prefilled end_time to 09:00 and books 200.
+    2. Equipment IDs exceeding SQLite signed INT64 max return 404 (never OverflowError 500) on GET/POST & service.
+    3. Lone UTF-16 surrogates in purpose return 400 BookingValidationError (never UnicodeEncodeError 500).
+    4. Non-existent equipment IDs combined with invalid payloads consistently return 404 across HTML & JSON.
+    """
+    from app.booking.service import get_equipment_for_booking, validate_purpose
+
+    equip_id = seeded_lab["equip_a"]
+    member_id = seeded_lab["member_id"]
+    _login_cookie(client, db_path, member_id)
+
+    # 1. Latest legal start_time prefill clamping (FIXED_NOW = 2026-12-05T09:00 -> ceiling 2026-12-12T09:00)
+    with frozen_clock(FIXED_NOW):
+        latest_page = client.get(f"/equipment/{equip_id}/book?start_time=2026-12-12T08:30")
+        assert latest_page.status_code == 200
+        assert 'name="start_time"' in latest_page.text
+        assert 'value="2026-12-12T08:30"' in latest_page.text
+        assert 'value="2026-12-12T09:00"' in latest_page.text
+        assert 'value="2026-12-12T09:30"' not in latest_page.text
+
+        submit_latest = client.post(
+            f"/equipment/{equip_id}/book",
+            data={
+                "start_time": "2026-12-12T08:30",
+                "end_time": "2026-12-12T09:00",
+                "purpose": "最晚合法30分钟窗口表单回归",
+            },
+        )
+        assert submit_latest.status_code == 200
+        assert "预约创建成功" in submit_latest.text
+    assert _count_slots_and_audits(db_path) == (1, 1)
+
+    # 2. SQLite signed INT64 overflow equipment_id (> 2**63 - 1) -> 404 everywhere
+    huge_id = str((1 << 63) + 42)
+    with frozen_clock(FIXED_NOW):
+        assert client.get(f"/equipment/{huge_id}/book").status_code == 404
+        assert client.get(f"/equipment/{huge_id}/book", headers={"Accept": "application/json"}).status_code == 404
+        assert (
+            client.post(
+                f"/equipment/{huge_id}/book",
+                data={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
+            ).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                f"/equipment/{huge_id}/book",
+                json={"start_time": "2026-12-06T10:00:00+08:00", "end_time": "2026-12-06T11:00:00+08:00"},
+            ).status_code
+            == 404
+        )
+        with pytest.raises(EquipmentNotFoundError):
+            get_equipment_for_booking(int(huge_id), db_path=db_path)
+        with pytest.raises(EquipmentNotFoundError):
+            create_reservation(
+                equipment_id=int(huge_id),
+                user_id=member_id,
+                start_time="2026-12-06T10:00:00+08:00",
+                end_time="2026-12-06T11:00:00+08:00",
+                db_path=db_path,
+            )
+
+    # 3. Unencodable UTF-16 lone surrogate in purpose -> 400 BookingValidationError, zero DB writes
+    with pytest.raises(BookingValidationError, match="代理字符"):
+        validate_purpose("bad\ud800surrogate")
+    with frozen_clock(FIXED_NOW), pytest.raises(BookingValidationError, match="代理字符"):
+        create_reservation(
+            equipment_id=equip_id,
+            user_id=member_id,
+            start_time="2026-12-06T10:00:00+08:00",
+            end_time="2026-12-06T11:00:00+08:00",
+            purpose="bad\udfffvalue",
+            db_path=db_path,
+        )
+
+    # 4. Non-existent equipment ID + invalid payload -> consistent 404 across HTML & JSON
+    with frozen_clock(FIXED_NOW):
+        html_missing_bad_json = client.post(
+            "/equipment/999999/book",
+            content="{malformed",
+            headers={"Content-Type": "application/json", "Accept": "text/html"},
+        )
+        json_missing_bad_json = client.post(
+            "/equipment/999999/book",
+            content="{malformed",
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+        )
+        html_missing_dup = client.post(
+            "/equipment/999999/book",
+            content="start_time=bad&start_time=dup",
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "text/html"},
+        )
+        json_missing_dup = client.post(
+            "/equipment/999999/book",
+            content="start_time=bad&start_time=dup",
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        )
+    assert (
+        html_missing_bad_json.status_code,
+        json_missing_bad_json.status_code,
+        html_missing_dup.status_code,
+        json_missing_dup.status_code,
+    ) == (404, 404, 404, 404)
+    assert _count_slots_and_audits(db_path) == (1, 1)

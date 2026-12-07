@@ -19,11 +19,11 @@
   - `app/booking/router.py`（通过 `run_in_threadpool` 卸载同步 SQLite 读写防阻塞单 ASGI 事件循环、SSR `409` 直接复用事务内设备快照消除二次读库、支持 `request.app.state.db_path` 注入、统一不存在设备在 JSON/SSR 下的 `404` 语义）
   - `app/templates/booking/create.html`（区分 `401` 未登录提示页与 `404` 设备不存在页，精确约束 `start_time` 最大可选上界）
 - **自动化测试与实测报告**：
-  - 功能与区间重叠测试：`tests/test_booking.py`（51 项参数化与回归用例，完整覆盖 `RESERVATION` / `MAINTENANCE` × 5 种区间重叠笛卡尔组合及取消后重约）
-  - 20 线程并发专项压测：`tests/test_nfr_concurrency.py`（5 项真实磁盘 SQLite WAL 压测套件：同区间 5 轮、异构两两重叠 5 轮、维护拦截与取消重抢、单循环 ASGI 突发、服务层直调含同用户双击 5 轮）
+  - 功能与区间重叠测试：`tests/test_booking.py`（52 项参数化与回归用例，完整覆盖 `RESERVATION` / `MAINTENANCE` × 5 种区间重叠笛卡尔组合、取消后重约，以及 PR #10/#13 交叉评审指出的最晚合法起始时段预填裁剪、超 `INT64` 设备 ID `404`、UTF-16 代理字符 `400` 与不存在设备下 HTML/JSON 一致 `404`）
+  - 20 线程并发专项压测：`tests/test_nfr_concurrency.py`（6 项真实磁盘 SQLite WAL 压测套件：同区间 5 轮、异构两两重叠 5 轮、维护拦截与取消重抢、单循环 ASGI 突发、服务层直调含同用户双击 5 轮、以及响应 PR #10 评审新增的外部持有 `BEGIN IMMEDIATE` 写锁期间单事件循环 `/health` 非阻塞确定性验证）
   - 压测实测报告：[lhw-us09-nfr01-report.md](../../test-reports/lhw-us09-nfr01-report.md)
   - 结构化压测指标：[lhw-us09-nfr01.json](../../test-reports/lhw-us09-nfr01.json)
-  - JUnit XML 报告：[lhw-us09-nfr01.xml](../../test-reports/lhw-us09-nfr01.xml)（并发专项 `5 passed`）· [lhw-us09.xml](../../test-reports/lhw-us09.xml)（全仓回归 `79 passed, 1 skipped`）
+  - JUnit XML 报告：[lhw-us09-nfr01.xml](../../test-reports/lhw-us09-nfr01.xml)（并发专项 `6 passed`）· [lhw-us09.xml](../../test-reports/lhw-us09.xml)（合入 `main` `3a77e8b` 后全仓回归 `119 passed, 1 skipped`；初版 `af39742` 基线为 `79 passed, 1 skipped`）
 - **人机决策与追踪更新**：
   - `decision-log.md` 新增 `D-016`（合入 PR #6~#13 的 `D-012`~`D-015` 后顺延编号；修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽，同步验证 `D-006`/`D-007`）
   - 同步更新 `docs/traceability.md`（`FR-10`、`NFR-01` 置为 `review`）与 `_bmad-output/implementation-artifacts/sprint-status.yaml`（`US-09` / `3-3-concurrent-reservation` 置为 `review`）

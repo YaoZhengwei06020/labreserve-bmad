@@ -15,11 +15,13 @@ from fastapi.params import Depends as DependsParam
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from app.booking.service import (
+    SQLITE_MAX_INT64,
     BookingAuthError,
     BookingError,
     BookingValidationError,
     EquipmentNotFoundError,
     SlotConflictError,
+    auto_end_datetime_local_for_start,
     booking_input_bounds_datetime_local,
     create_reservation,
     default_booking_slot_inputs,
@@ -213,12 +215,12 @@ async def get_authenticated_user(request: Request) -> dict[str, Any] | None:
 
 
 def _parse_equipment_id(raw_equipment_id: str) -> int:
-    """Parse path parameter into a positive integer equipment ID, or raise 404."""
+    """Parse path parameter into a positive SQLite-valid integer equipment ID, or raise 404."""
     stripped = raw_equipment_id.strip()
     if not stripped.isdigit():
         raise EquipmentNotFoundError("设备不存在")
     parsed = int(stripped)
-    if parsed <= 0:
+    if parsed <= 0 or parsed > SQLITE_MAX_INT64:
         raise EquipmentNotFoundError("设备不存在")
     return parsed
 
@@ -382,7 +384,7 @@ async def booking_form_page(request: Request, equipment_id: str) -> Response:
     elif query_start is not None:
         try:
             parsed_q_start = parse_booking_datetime(query_start, field_label="开始时间")
-            chosen_end = (parsed_q_start + timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M")
+            chosen_end = auto_end_datetime_local_for_start(parsed_q_start)
         except (BookingValidationError, OverflowError):
             chosen_end = default_end
     else:
