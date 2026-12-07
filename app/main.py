@@ -6,10 +6,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import auth_router
+from app.auth.deps import get_current_user
 from app.booking import booking_router
 from app.db import init_db
 from app.equipment import equipment_router
@@ -38,6 +40,13 @@ app.include_router(auth_router)          # Epic 1 - 郑焰
 app.include_router(equipment_router)     # Epic 2 - 姚政伟
 app.include_router(booking_router)     # Epic 3 - 刘昊文
 # app.include_router(governance_router)  # Epic 4 - 罗永煌
+
+
+@app.get("/")
+def root_redirect(request: Request) -> RedirectResponse:
+    """Redirect authenticated users to the equipment catalog and visitors to login (architecture.md §3)."""
+    destination = "/equipment" if get_current_user(request) is not None else "/login"
+    return RedirectResponse(url=destination, status_code=302)
 
 
 @app.get("/health")
