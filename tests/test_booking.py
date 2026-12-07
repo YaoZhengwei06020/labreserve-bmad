@@ -771,18 +771,23 @@ def test_direct_service_exceptions_for_us09_reuse(
             )
 
 
+@pytest.mark.parametrize(
+    "invalid_equipment_id", ["E001", "\N{SUPERSCRIPT TWO}"], ids=["text", "digit-not-int"]
+)
 def test_non_integer_equipment_path_and_unauthenticated_html_post(
     client: TestClient,
     db_path: Path,
     seeded_lab: dict[str, Any],
+    invalid_equipment_id: str,
 ) -> None:
-    """Non-integer path IDs must authenticate first (302/401) and return 404 (not 422) when logged in."""
-    unauth_get = client.get("/equipment/E001/book", follow_redirects=False)
+    """Invalid path IDs must authenticate first and return 404 when logged in."""
+    booking_path = f"/equipment/{invalid_equipment_id}/book"
+    unauth_get = client.get(booking_path, follow_redirects=False)
     assert unauth_get.status_code == 302
     assert unauth_get.headers["location"].startswith("/login?next=")
 
     unauth_post_html = client.post(
-        "/equipment/E001/book",
+        booking_path,
         data={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
         headers={"Accept": "text/html,application/xhtml+xml"},
         follow_redirects=False,
@@ -792,10 +797,14 @@ def test_non_integer_equipment_path_and_unauthenticated_html_post(
     assert "未找到指定设备" not in unauth_post_html.text
 
     _login_cookie(client, db_path, seeded_lab["member_id"])
-    auth_get_bad = client.get("/equipment/E001/book")
+    auth_get_bad = client.get(booking_path)
     auth_post_bad = client.post(
-        "/equipment/E001/book",
+        booking_path,
         data={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
+    )
+    auth_post_bad_json = client.post(
+        booking_path,
+        json={"start_time": "2026-12-06T10:00", "end_time": "2026-12-06T11:00"},
     )
     missing_invalid_json = client.post(
         "/equipment/99999/book",
@@ -808,6 +817,8 @@ def test_non_integer_equipment_path_and_unauthenticated_html_post(
     assert auth_get_bad.status_code == 404
     assert "未找到指定设备" in auth_get_bad.text
     assert auth_post_bad.status_code == 404
+    assert auth_post_bad_json.status_code == 404
+    assert auth_post_bad_json.json() == {"detail": "设备不存在"}
     assert missing_invalid_json.status_code == 404
     assert missing_invalid_form.status_code == 404
     assert _count_slots_and_audits(db_path) == (0, 0)

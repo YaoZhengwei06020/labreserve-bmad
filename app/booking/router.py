@@ -219,7 +219,10 @@ def _parse_equipment_id(raw_equipment_id: str) -> int:
     stripped = raw_equipment_id.strip()
     if not stripped.isdigit():
         raise EquipmentNotFoundError("设备不存在")
-    parsed = int(stripped)
+    try:
+        parsed = int(stripped)
+    except ValueError as exc:
+        raise EquipmentNotFoundError("设备不存在") from exc
     if parsed <= 0 or parsed > SQLITE_MAX_INT64:
         raise EquipmentNotFoundError("设备不存在")
     return parsed
