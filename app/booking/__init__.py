@@ -8,7 +8,10 @@ from app.booking.service import (
     EquipmentDisabledError,
     EquipmentNotFoundError,
     SlotConflictError,
+    build_schedule_quick_dates,
     create_reservation,
+    get_equipment_schedule,
+    parse_schedule_date,
     validate_booking_window,
 )
 
@@ -20,6 +23,9 @@ __all__ = [
     "EquipmentNotFoundError",
     "SlotConflictError",
     "booking_router",
+    "build_schedule_quick_dates",
     "create_reservation",
+    "get_equipment_schedule",
+    "parse_schedule_date",
     "validate_booking_window",
 ]

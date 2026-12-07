@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+
+{% block title %}{% if equipment %}设备日程 · {{ equipment.name }}{% if selected_date %} ({{ selected_date }}){% endif %}{% else %}设备不存在{% endif %} - LabReserve{% endblock %}
+
+{% block content %}
+{% if equipment %}
+<section class="card">
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px;">
+    <h1 style="margin: 0; font-size: 1.35rem;">设备日程表：{{ equipment.name }}（<code>{{ equipment.code }}</code>）</h1>
+    {% if equipment.status == 'AVAILABLE' %}
+    <span class="badge badge-available">可用 (AVAILABLE)</span>
+    {% else %}
+    <span class="badge badge-disabled">已停用 (DISABLED)</span>
+    {% endif %}
+  </div>
+
+  <p style="margin: 6px 0; color: var(--muted);">
+    <strong>存放位置：</strong>{{ equipment.location or '未标注' }}
+    {% if equipment.description %} ｜ <strong>设备说明：</strong>{{ equipment.description }}{% endif %}
+  </p>
+
+  {% if equipment.status == 'DISABLED' %}
+  <div class="alert" role="status" style="margin-top: 12px; margin-bottom: 12px; background: #fff8c5; border: 1px solid #d4a72c; color: var(--warn);">
+    提示：当前设备已停用，停用期间拒绝新增预约与维护，既有有效占用仍在本日程表中保留展示。
+  </div>
+  {% endif %}
+
+  <div style="margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap;">
+    <a class="btn btn-secondary btn-sm" href="/equipment/{{ equipment.id }}">返回设备详情</a>
+    <a class="btn btn-secondary btn-sm" href="/equipment">返回设备目录</a>
+    {% if equipment.status == 'AVAILABLE' %}
+    <a class="btn btn-sm" href="/equipment/{{ equipment.id }}/book">申请预约</a>
+    {% if can_book_selected_date and selected_date and selected_date != today_date %}
+    <a class="btn btn-secondary btn-sm" href="/equipment/{{ equipment.id }}/book?date={{ selected_date }}">预约该日时段</a>
+    {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+<section class="card" aria-label="日期切换">
+  <h2 style="margin-top: 0; font-size: 1.1rem;">按日切换排期（今日起 7 天快捷浏览）</h2>
+  <p style="margin-top: 0; color: var(--muted); font-size: 0.88rem;">
+    口径说明：统一北京时间（UTC+8），按单日左闭右开窗口 <code>[00:00, 次日 00:00)</code> 检索有效占用，跨零点维护窗口在所覆盖的各日期均可见。
+  </p>
+
+  {% if quick_dates %}
+  <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;" role="navigation" aria-label="今日起7天快捷日期">
+    {% for item in quick_dates %}
+    <a
+      class="btn {% if not item.is_selected %}btn-secondary{% endif %} btn-sm"
+      href="/equipment/{{ equipment.id }}/schedule?date={{ item.date }}"
+      {% if item.is_selected %}aria-current="date"{% endif %}
+    >{{ item.label }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <form method="get" action="/equipment/{{ equipment.id }}/schedule" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+    {% if prev_date %}
+    <a class="btn btn-secondary btn-sm" href="/equipment/{{ equipment.id }}/schedule?date={{ prev_date }}">前一天</a>
+    {% endif %}
+    <label for="schedule-date" style="font-weight: 600; font-size: 0.9rem;">指定日期：</label>
+    <input
+      id="schedule-date"
+      name="date"
+      type="date"
+      value="{{ selected_date }}"
+      min="0001-01-01"
+      max="9999-12-30"
+      required
+      style="padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.92rem;"
+    >
+    <button type="submit" class="btn btn-secondary btn-sm">查询日程</button>
+    {% if next_date %}
+    <a class="btn btn-secondary btn-sm" href="/equipment/{{ equipment.id }}/schedule?date={{ next_date }}">后一天</a>
+    {% endif %}
+  </form>
+</section>
+
+<section class="card" aria-label="当日有效占用列表">
+  <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+    <h2 style="margin: 0; font-size: 1.15rem;">
+      {% if selected_date %}{{ selected_date }} 有效占用日程{% else %}有效占用日程{% endif %}
+    </h2>
+    {% if not error %}
+    <span style="color: var(--muted); font-size: 0.9rem;">
+      共 <strong>{{ total_active_count }}</strong> 条有效占用（预约 {{ reservation_count }} 条 / 维护 {{ maintenance_count }} 条）
+    </span>
+    {% endif %}
+  </div>
+
+  {% if slots %}
+  <table class="table" aria-label="单设备有效日程表">
+    <thead>
+      <tr>
+        <th scope="col" style="width: 240px;">占用时段（左闭右开）</th>
+        <th scope="col" style="width: 120px;">类型</th>
+        <th scope="col" style="width: 180px;">预约人 / 登记人</th>
+        <th scope="col">说明</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for slot in slots %}
+      <tr data-slot-id="{{ slot.id }}" data-slot-type="{{ slot.slot_type }}">
+        <td>
+          <code>{{ slot.display_start }}</code> – <code>{{ slot.display_end }}</code>
+          {% if slot.is_cross_day %}
+          <span style="color: var(--muted); font-size: 0.82rem;">（跨日）</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if slot.slot_type == 'MAINTENANCE' %}
+          <span class="badge badge-maintenance">维护</span>
+          {% else %}
+          <span class="badge badge-reservation">预约</span>
+          {% endif %}
+        </td>
+        <td>{{ slot.display_name }}</td>
+        <td>
+          {% if slot.note %}
+          {{ slot.note }}
+          {% else %}
+          <span style="color: var(--muted);">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% elif error %}
+  <p style="margin: 0; color: var(--muted);">
+    请通过上方快捷日期按钮或日期输入框选择合法的 <code>YYYY-MM-DD</code> 日期重新查询。
+  </p>
+  {% else %}
+  <p style="margin: 0; color: var(--muted);">
+    该日期暂无有效预约或维护占用，全天空闲。{% if equipment.status == 'AVAILABLE' %}您可以点击上方“申请预约”锁定实验机时。{% endif %}
+  </p>
+  {% endif %}
+</section>
+{% else %}
+<section class="card">
+  <h1 style="margin-top: 0; font-size: 1.25rem;">未找到指定设备</h1>
+  <p style="color: var(--muted);">您请求查看日程的共享设备不存在或编号无效，请返回设备目录重新选择。</p>
+  <a class="btn btn-secondary" href="/equipment">返回设备目录</a>
+</section>
+{% endif %}
+{% endblock %}
