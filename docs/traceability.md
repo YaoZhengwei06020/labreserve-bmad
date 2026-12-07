@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_IN_PROGRESS`（`US-01`、`US-02`、`US-04`、`US-05` 已完成评审并合入 `main`；`US-08`、`US-09` 已完成实现与 20 线程并发压测处于 `review`）。
+> **当前状态**：`SPRINT_1_CLOSING_SPRINT_2_STARTED`（`US-01`、`US-02`、`US-04`、`US-05`、`US-06` 已完成评审并合入 `main`；`US-08`、`US-09` 已完成实现与 20 线程并发压测处于 `review`）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
@@ -11,7 +11,7 @@
 | FR-03 | 当前用户个人中心与账户状态 | ADR-005 | US-03 | `tests/test_auth.py`（待实现） | pending |
 | FR-04 | 查看设备列表、筛选与详情 | ADR-001, ADR-002 | US-04 | [tests/test_equipment.py](../tests/test_equipment.py)（列表/筛选/空态/详情/404 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | done |
 | FR-05 | 管理员新增与编辑设备 | ADR-002, ADR-005 | US-05 | [tests/test_equipment.py](../tests/test_equipment.py)（唯一编码/同事务审计/防状态绕过/403 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | done |
-| FR-06 | 管理员启用与停用设备 | ADR-002, ADR-003, ADR-006 | US-06 | `tests/test_equipment.py`（待实现） | pending |
+| FR-06 | 管理员启用与停用设备 | ADR-002, ADR-003, ADR-006 | US-06 | [tests/test_equipment.py](../tests/test_equipment.py)（启停事务/保留未来占用/停用拒约 409/复启用不复活已取消/幂等与回滚/403 覆盖，[测试报告](evidence/test-reports/yzw-us06.xml)） | done |
 | FR-07 | 查看单设备预约与维护日程 | ADR-001, ADR-003 | US-07 | `tests/test_booking.py`（待实现） | pending |
 | FR-08 | 提交合法时段预约 | ADR-003, ADR-004 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（43 项通过，[测试报告](evidence/test-reports/lhw-us08.xml)） | review |
 | FR-09 | 预约时长与提前量规则校验 | ADR-003 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（参数化边界全覆盖，[测试报告](evidence/test-reports/lhw-us08.xml)） | review |
