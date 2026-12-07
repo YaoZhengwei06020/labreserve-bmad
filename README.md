@@ -81,7 +81,7 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | 成员 | 负责阶段 | AI 宿主工具 | 模型版本 | BMAD 版本 | 过程证据目录 |
 | --- | --- | --- | --- | --- | --- |
 | 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity | Gemini 4 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/YaoZhengwei-Phase1-2/`、`YaoZhengwei-Phase3/`、`YaoZhengwei-US04-05/`、`YaoZhengwei-US06/` |
-| 郑焰 | Epic 1（US-01~03） | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/`、`ZhengYan-US01/`、`ZhengYan-US02/` |
+| 郑焰 | Epic 1（US-01~03） | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/`、`ZhengYan-US01/`、`ZhengYan-US02/`、`ZhengYan-Sprint1-closeout/` |
 | 刘昊文 | Epic 3（US-07~09） | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/`、`LiuHaowen-US08/`、`LiuHaowen-US09/` |
 | 罗永煌 | Epic 4（US-10~12）与实验 A | Codex | GPT-6.2 Sol | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LuoYonghuang-Sprint1-preparation/`、`LuoYonghuang-Sprint1-seed-demo/` |
 
