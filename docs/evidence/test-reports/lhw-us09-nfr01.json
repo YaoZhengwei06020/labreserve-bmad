@@ -1,0 +1,196 @@
+{
+  "nfr": "NFR-01",
+  "story": "US-09 (3-3-concurrent-reservation)",
+  "passed": true,
+  "sqlite_mode": "file-backed WAL + BEGIN IMMEDIATE",
+  "busy_timeout_ms": 5000,
+  "threads_per_round": 20,
+  "rounds": 5,
+  "total_requests": 100,
+  "total_http_200": 5,
+  "total_http_409": 95,
+  "total_http_500": 0,
+  "total_lock_errors": 0,
+  "db_final_active_slots": 5,
+  "db_final_audit_logs": 5,
+  "round_details": [
+    {
+      "round": 1,
+      "equipment_id": 1,
+      "slot": "[2026-12-06T10:00:00+08:00, 2026-12-06T12:00:00+08:00)",
+      "threads": 20,
+      "http_200": 1,
+      "http_409": 19,
+      "http_500": 0,
+      "lock_errors": 0,
+      "winner_user_id": 19,
+      "winner_mode": "json",
+      "winner_reservation_id": 1,
+      "db_active_slots_for_window": 1,
+      "wall_ms": 805.389,
+      "min_ms": 45.814,
+      "median_ms": 168.715,
+      "p95_ms": 687.834,
+      "max_ms": 800.937
+    },
+    {
+      "round": 2,
+      "equipment_id": 1,
+      "slot": "[2026-12-07T10:00:00+08:00, 2026-12-07T12:00:00+08:00)",
+      "threads": 20,
+      "http_200": 1,
+      "http_409": 19,
+      "http_500": 0,
+      "lock_errors": 0,
+      "winner_user_id": 16,
+      "winner_mode": "json",
+      "winner_reservation_id": 2,
+      "db_active_slots_for_window": 1,
+      "wall_ms": 1029.829,
+      "min_ms": 44.271,
+      "median_ms": 187.976,
+      "p95_ms": 910.754,
+      "max_ms": 1022.126
+    },
+    {
+      "round": 3,
+      "equipment_id": 1,
+      "slot": "[2026-12-08T10:00:00+08:00, 2026-12-08T12:00:00+08:00)",
+      "threads": 20,
+      "http_200": 1,
+      "http_409": 19,
+      "http_500": 0,
+      "lock_errors": 0,
+      "winner_user_id": 15,
+      "winner_mode": "json",
+      "winner_reservation_id": 3,
+      "db_active_slots_for_window": 1,
+      "wall_ms": 713.393,
+      "min_ms": 44.937,
+      "median_ms": 162.421,
+      "p95_ms": 587.344,
+      "max_ms": 703.816
+    },
+    {
+      "round": 4,
+      "equipment_id": 1,
+      "slot": "[2026-12-09T10:00:00+08:00, 2026-12-09T12:00:00+08:00)",
+      "threads": 20,
+      "http_200": 1,
+      "http_409": 19,
+      "http_500": 0,
+      "lock_errors": 0,
+      "winner_user_id": 6,
+      "winner_mode": "form",
+      "winner_reservation_id": 4,
+      "db_active_slots_for_window": 1,
+      "wall_ms": 826.379,
+      "min_ms": 46.401,
+      "median_ms": 152.661,
+      "p95_ms": 706.83,
+      "max_ms": 820.081
+    },
+    {
+      "round": 5,
+      "equipment_id": 1,
+      "slot": "[2026-12-10T10:00:00+08:00, 2026-12-10T12:00:00+08:00)",
+      "threads": 20,
+      "http_200": 1,
+      "http_409": 19,
+      "http_500": 0,
+      "lock_errors": 0,
+      "winner_user_id": 14,
+      "winner_mode": "json",
+      "winner_reservation_id": 5,
+      "db_active_slots_for_window": 1,
+      "wall_ms": 921.62,
+      "min_ms": 44.456,
+      "median_ms": 158.82,
+      "p95_ms": 795.378,
+      "max_ms": 914.578
+    }
+  ],
+  "additional_suites": {
+    "heterogeneous_pairwise_overlap_rounds": {
+      "rounds": 5,
+      "threads_per_round": 20,
+      "total_http_200": 5,
+      "total_http_409": 95,
+      "total_http_500": 0,
+      "round_details": [
+        {
+          "round": 1,
+          "winner_interval": "[2026-12-06T11:00:00+08:00, 2026-12-06T11:30:00+08:00)",
+          "winner_user_id": 17,
+          "http_200": 1,
+          "http_409": 19,
+          "http_500": 0,
+          "wall_ms": 930.722
+        },
+        {
+          "round": 2,
+          "winner_interval": "[2026-12-07T09:30:00+08:00, 2026-12-07T12:30:00+08:00)",
+          "winner_user_id": 8,
+          "http_200": 1,
+          "http_409": 19,
+          "http_500": 0,
+          "wall_ms": 836.265
+        },
+        {
+          "round": 3,
+          "winner_interval": "[2026-12-08T10:00:00+08:00, 2026-12-08T11:30:00+08:00)",
+          "winner_user_id": 5,
+          "http_200": 1,
+          "http_409": 19,
+          "http_500": 0,
+          "wall_ms": 1037.953
+        },
+        {
+          "round": 4,
+          "winner_interval": "[2026-12-09T11:00:00+08:00, 2026-12-09T11:30:00+08:00)",
+          "winner_user_id": 7,
+          "http_200": 1,
+          "http_409": 19,
+          "http_500": 0,
+          "wall_ms": 832.242
+        },
+        {
+          "round": 5,
+          "winner_interval": "[2026-12-10T11:00:00+08:00, 2026-12-10T12:00:00+08:00)",
+          "winner_user_id": 11,
+          "http_200": 1,
+          "http_409": 19,
+          "http_500": 0,
+          "wall_ms": 418.325
+        }
+      ]
+    },
+    "maintenance_block_and_cancel_rebook": {
+      "phase1_active_maintenance_409": 20,
+      "phase2_released_http_200": 1,
+      "phase2_released_http_409": 19,
+      "http_500": 0
+    },
+    "single_event_loop_asgi_burst": {
+      "threads": 20,
+      "http_200": 1,
+      "http_409": 19,
+      "http_500": 0,
+      "wall_ms": 340.948
+    },
+    "service_direct_20_threads_rounds": {
+      "rounds": 5,
+      "threads_per_round": 20,
+      "created_per_round": 1,
+      "conflict_per_round": 19,
+      "errors": 0,
+      "round_wall_ms": [
+        888.377,
+        992.53,
+        774.058,
+        780.521,
+        336.667
+      ]
+    }
+  }
+}

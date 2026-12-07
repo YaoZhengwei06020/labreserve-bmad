@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录总计 **15 / 15** 条（其中**否决或实质修改 AI 建议** **15 / 5** 条）；个人分摊（每人 ≥4 条）仍待后续真实开发补齐（当前主决策分布：姚政伟 10、郑焰 3、刘昊文 2、罗永煌 0，严禁为凑数编造记录）。
+> **当前进度**：正式记录总计 **16 / 15** 条（其中**否决或实质修改 AI 建议** **16 / 5** 条）；个人分摊（每人 ≥4 条）仍待后续真实开发补齐（当前主决策分布：姚政伟 10、郑焰 3、刘昊文 3、罗永煌 0，严禁为凑数编造记录）。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -166,3 +166,12 @@
 - **判断与依据**：**否决 / 修改**。依据 `FR-06`、`BR-06`、`BR-08`、`ADR-004`、`ADR-006`、`RULE-01`、`RULE-04`、`RULE-07`、`RULE-08`：① 盲目翻转在管理员双击按钮或双标签页重复点击“停用设备”时会将刚停用的设备意外重新启用，存在误操作风险；必须强制显式传入目标状态 `status ∈ {AVAILABLE, DISABLED}`，并在 `write_transaction()` 的 `BEGIN IMMEDIATE` 锁内校验幂等——当现态已等于目标态时直接成功返回（`changed=false`），保留原 `updated_at` 且**禁止新增重复审计日志**；② 停用事务严禁触碰 `time_slots` 表（`RULE-04`），确保未来有效预约与维护 100% 保留、历史 `CANCELLED` 记录在重新启用后永不复活，同时在详情页无论未来占用为 `> 0` 还是 `0` 均明确呈现停用警告与保留条数；③ 通过 `starlette.concurrency.run_in_threadpool` 将 `BEGIN IMMEDIATE` 写事务移出 ASGI 事件循环，避免停用设备与并发预约争用 SQLite 写锁时阻塞事件循环；④ 未登录 `POST /equipment/{id}/status` 将 `next` 归一为 `GET` 可达的 `/equipment/{id}`（非法 ID 归一为 `/equipment`），防止登录后重定向触发 `HTTP 405`。
 - **结果**：在 `app/equipment/service.py` 新增 `validate_status_change()`、复用 `_count_future_active_slots()` 并实现 `set_equipment_status()`；在 `app/equipment/router.py` 新增兼容 HTML 表单与 JSON 的 `POST /equipment/{id}/status`；在 `app/templates/equipment/detail.html` 增加管理员显式目标状态表单与全覆盖停用提示；在 `tests/test_equipment.py` 新增 6 项 `US-06` 验收、跨模块 `409` 预约阻断、幂等防重复审计与原子回滚回归用例。
 - **事后验证**：全量 `pytest` 共 **104 passed, 1 skipped, 0 failed**（`tests/test_equipment.py` 19 项全部通过，唯一跳过项仍为等待 `US-07` 日程路由的 `NFR-02` 真实页测试），生成脱敏测试报告 `docs/evidence/test-reports/yzw-us06.xml`；郑焰已完成交叉复核并确认本决策，PR #11 经批准后以 merge commit `41be3dc` 合入 `main`。
+
+## D-016  2026-12-05  修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽
+
+- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **触发**：`bmad-build` 第 1 轮（Story：`US-09` `3-3-concurrent-reservation` · `NFR-01`）
+- **智能体的建议**：AI 默认实现直接在 `async def submit_booking` 协程内同步调用 `create_reservation()` 与 `read_connection()`，在 SSR `409` 冲突分支二次调用 `get_equipment_for_booking()` 重开读连接；且默认压测方案建议由 20 个线程共享同一个 `TestClient` 实例与同一账号会话，仅重复提交完全相同的 `[10:00, 12:00)` 参数完成 5 轮测试，理由是代码最少即可跑通 `1` 成功 + `19` 个 `409` 断言。
+- **判断与依据**：**否决 / 修改**。依据 `FR-10`、`BR-05`、`NFR-01`、`ADR-002`、`ADR-003`、`ADR-004`、`RULE-01`、`RULE-03` 与表结构约束（`app/schema.sql`）：① 在 FastAPI `async def` 路由内直接同步执行 SQLite `BEGIN IMMEDIATE` 会阻塞单 ASGI 事件循环并在协程层串行化调用，且 SSR `409` 分支在事务外重查设备会在 20 线程冲突风暴下凭空放大 19 次多余连接竞争；② 多线程共享单个 `TestClient` 会共用同一个 `CookieJar` 与客户端状态，无法真实模拟 20 名独立登录成员同时发包；③ `time_slots` 表建有 `uq_time_slots_active_exact UNIQUE(equipment_id, start_time, end_time) WHERE status = 'ACTIVE'` 部分唯一索引，若压测仅发送完全相同的 `(start_time, end_time)`，即使区间重叠锁逻辑在部分重叠场景失效也会被唯一索引兜底掩盖（假阳性）。因此修改为：在 `app/booking/router.py` 通过 `run_in_threadpool` 将同步 SQLite 读写卸载至工作线程池，在 `BookingError`/`SlotConflictError` 携带事务内 `equipment` 与冲突区间快照消除 `409` 二次读库；在 `tests/test_nfr_concurrency.py` 使用真实磁盘 WAL 文件、20 个独立账号与 20 个独立 `TestClient` + `Barrier(20)`，同时覆盖连续 5 轮完全相同时段抢占、连续 5 轮含公共核心 `[11:00, 11:30)` 的 10 种异构区间两两重叠抢占、维护窗口并发拦截与取消释放重抢、以及单 ASGI 事件循环 20 协程并发验证。
+- **结果**：基于分支 `feat/us09-concurrent-reservation`（状态流转提交 `8930145`）完善 `app/booking/service.py`、`app/booking/router.py` 与 `app/templates/booking/create.html`（含锁内 `session_version` TOCTOU 复核、时区溢出防护、超 `INT64` 设备 ID `404`、UTF-16 代理字符拦截及最晚时段预填结束时间窗口裁剪）；扩充 `tests/test_booking.py`（共 52 项用例）；新增 `tests/test_nfr_concurrency.py`（6 项并发与事件循环卸载验证套件）并归档实测证据 `docs/evidence/test-reports/lhw-us09-nfr01.json`、`lhw-us09-nfr01-report.md`、`lhw-us09-nfr01.xml` 及全仓报告 `lhw-us09.xml`。
+- **事后验证**：与 `origin/main`（`3a77e8b`，已合入 `US-01`、`US-02`、`US-04`、`US-05`、`US-06` 及 PR #13）集成并完成 PR #10 首轮交叉评审修订后，全仓 `pytest`（`119 passed, 1 skipped`）与连续多轮 20 并发压测 100% 通过（每轮严格 `1` 次 `HTTP 200`、`19` 次 `HTTP 409`、`0` 次 `500` 或 `database is locked`，外部持有 `BEGIN IMMEDIATE` 写锁期间单事件循环 `/health` 探活即时返回 `200`），同时闭环验证了架构决策 `D-006` 与 `D-007`。
