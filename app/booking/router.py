@@ -1,8 +1,8 @@
-"""FastAPI SSR & JSON routes for Epic 3 reservation creation & concurrency protection (US-08, US-09)."""
+"""FastAPI SSR & JSON routes for Epic 3 equipment schedule, reservation creation & concurrency protection (US-07, US-08, US-09)."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime
 import inspect
 import json
 from pathlib import Path
@@ -23,11 +23,16 @@ from app.booking.service import (
     SlotConflictError,
     auto_end_datetime_local_for_start,
     booking_input_bounds_datetime_local,
+    build_schedule_quick_dates,
     create_reservation,
+    default_booking_slot_for_date,
     default_booking_slot_inputs,
     get_equipment_for_booking,
+    get_equipment_schedule,
     parse_booking_datetime,
+    parse_schedule_date,
 )
+from app.clock import now
 from app.config import (
     MAX_ADVANCE_DAYS,
     MAX_BOOKING_MINUTES,
@@ -40,6 +45,7 @@ from app.security import is_safe_next_url, unsign_session
 from app.templating import templates
 
 router = APIRouter(tags=["booking"])
+SCHEDULE_NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 
 
 def resolve_session_identity(decoded: object) -> tuple[int, int | None] | None:
@@ -305,15 +311,18 @@ async def _extract_booking_payload(request: Request) -> tuple[object, object, ob
     except Exception as exc:
         raise BookingValidationError("表单请求体格式无效") from exc
 
-    for key, label in (("start_time", "开始时间"), ("end_time", "结束时间"), ("purpose", "预约用途")):
-        values = form.getlist(key)
-        if len(values) > 1:
-            raise BookingValidationError(f"{label}参数不允许重复提交多个值")
+    try:
+        for key, label in (("start_time", "开始时间"), ("end_time", "结束时间"), ("purpose", "预约用途")):
+            values = form.getlist(key)
+            if len(values) > 1:
+                raise BookingValidationError(f"{label}参数不允许重复提交多个值")
 
-    start_val = form.get("start_time")
-    end_val = form.get("end_time")
-    purpose_val = form.get("purpose", "")
-    return start_val, end_val, purpose_val, False
+        start_val = form.get("start_time")
+        end_val = form.get("end_time")
+        purpose_val = form.get("purpose", "")
+        return start_val, end_val, purpose_val, False
+    finally:
+        await form.close()
 
 
 def _render_booking_page(
@@ -328,8 +337,9 @@ def _render_booking_page(
     message: str | None = None,
     error: str | None = None,
     status_code: int = 200,
+    current_time: datetime | None = None,
 ) -> Response:
-    bounds = booking_input_bounds_datetime_local()
+    bounds = booking_input_bounds_datetime_local(current_time)
     return templates.TemplateResponse(
         request=request,
         name="booking/create.html",
@@ -356,6 +366,167 @@ def _render_booking_page(
     )
 
 
+def _render_schedule_page(
+    request: Request,
+    *,
+    current_user: dict[str, Any] | None,
+    equipment: dict[str, Any] | None,
+    selected_date: str = "",
+    today_date: str = "",
+    prev_date: str | None = None,
+    next_date: str | None = None,
+    quick_dates: list[dict[str, Any]] | None = None,
+    can_book_selected_date: bool = False,
+    slots: list[dict[str, Any]] | None = None,
+    total_active_count: int = 0,
+    reservation_count: int = 0,
+    maintenance_count: int = 0,
+    error: str | None = None,
+    status_code: int = 200,
+) -> Response:
+    return templates.TemplateResponse(
+        request=request,
+        name="booking/schedule.html",
+        context={
+            "current_user": current_user,
+            "equipment": equipment,
+            "selected_date": selected_date,
+            "today_date": today_date,
+            "prev_date": prev_date,
+            "next_date": next_date,
+            "quick_dates": quick_dates if quick_dates is not None else [],
+            "can_book_selected_date": can_book_selected_date,
+            "slots": slots if slots is not None else [],
+            "total_active_count": total_active_count,
+            "reservation_count": reservation_count,
+            "maintenance_count": maintenance_count,
+            "max_advance_days": MAX_ADVANCE_DAYS,
+            "error": error,
+        },
+        status_code=status_code,
+        headers=SCHEDULE_NO_STORE_HEADERS,
+    )
+
+
+@router.get("/equipment/{equipment_id}/schedule")
+async def equipment_schedule_page(request: Request, equipment_id: str) -> Response:
+    """Render single-equipment daily reservation & maintenance schedule (US-07, FR-07, NFR-02)."""
+    current_user = await get_authenticated_user(request)
+    if current_user is None:
+        return _unauthenticated_response(request)
+
+    request_now = now()
+    db_path = _resolve_request_db_path(request)
+    date_params = request.query_params.getlist("date")
+    if not date_params:
+        date_raw: object = None
+    elif len(date_params) == 1:
+        date_raw = date_params[0]
+    else:
+        date_raw = list(date_params)
+
+    try:
+        parsed_equipment_id = _parse_equipment_id(equipment_id)
+        schedule_data = await run_in_threadpool(
+            get_equipment_schedule,
+            parsed_equipment_id,
+            date_raw,
+            viewer_role=str(current_user.get("role", "MEMBER")),
+            viewer_user_id=int(current_user["id"]),
+            current_time=request_now,
+            db_path=db_path,
+        )
+    except EquipmentNotFoundError as exc:
+        if _wants_json(request):
+            return JSONResponse({"detail": exc.message}, status_code=404, headers=SCHEDULE_NO_STORE_HEADERS)
+        return _render_schedule_page(
+            request,
+            current_user=current_user,
+            equipment=None,
+            error=exc.message,
+            status_code=404,
+        )
+    except BookingValidationError as exc:
+        if _wants_json(request):
+            return JSONResponse({"detail": exc.message}, status_code=400, headers=SCHEDULE_NO_STORE_HEADERS)
+        quick_dates = build_schedule_quick_dates(selected_date=None, current_time=request_now)
+        today_iso = quick_dates[0]["date"] if quick_dates else ""
+        return _render_schedule_page(
+            request,
+            current_user=current_user,
+            equipment=exc.equipment,
+            selected_date="",
+            today_date=today_iso,
+            quick_dates=quick_dates,
+            slots=[],
+            error=exc.message,
+            status_code=400,
+        )
+
+    if _wants_json(request):
+        eq = schedule_data["equipment"]
+        return JSONResponse(
+            {
+                "equipment": {
+                    "id": eq["id"],
+                    "code": eq["code"],
+                    "name": eq["name"],
+                    "location": eq["location"],
+                    "description": eq["description"],
+                    "status": eq["status"],
+                },
+                "date": schedule_data["selected_date"],
+                "today_date": schedule_data["today_date"],
+                "prev_date": schedule_data["prev_date"],
+                "next_date": schedule_data["next_date"],
+                "window_start": schedule_data["window_start"],
+                "window_end": schedule_data["window_end"],
+                "quick_dates": schedule_data["quick_dates"],
+                "can_book_selected_date": schedule_data["can_book_selected_date"],
+                "total_active_count": schedule_data["total_active_count"],
+                "reservation_count": schedule_data["reservation_count"],
+                "maintenance_count": schedule_data["maintenance_count"],
+                "slots": [
+                    {
+                        "id": slot["id"],
+                        "slot_type": slot["slot_type"],
+                        "type_label": slot["type_label"],
+                        "status": slot["status"],
+                        "start_time": slot["start_time"],
+                        "end_time": slot["end_time"],
+                        "start_hm": slot["start_hm"],
+                        "end_hm": slot["end_hm"],
+                        "display_start": slot["display_start"],
+                        "display_end": slot["display_end"],
+                        "is_cross_day": slot["is_cross_day"],
+                        "display_name": slot["display_name"],
+                        "note": slot["note"],
+                    }
+                    for slot in schedule_data["slots"]
+                ],
+            },
+            status_code=200,
+            headers=SCHEDULE_NO_STORE_HEADERS,
+        )
+
+    return _render_schedule_page(
+        request,
+        current_user=current_user,
+        equipment=schedule_data["equipment"],
+        selected_date=schedule_data["selected_date"],
+        today_date=schedule_data["today_date"],
+        prev_date=schedule_data["prev_date"],
+        next_date=schedule_data["next_date"],
+        quick_dates=schedule_data["quick_dates"],
+        can_book_selected_date=schedule_data["can_book_selected_date"],
+        slots=schedule_data["slots"],
+        total_active_count=schedule_data["total_active_count"],
+        reservation_count=schedule_data["reservation_count"],
+        maintenance_count=schedule_data["maintenance_count"],
+        status_code=200,
+    )
+
+
 @router.get("/equipment/{equipment_id}/book")
 async def booking_form_page(request: Request, equipment_id: str) -> Response:
     """Render SSR reservation creation page for an equipment item."""
@@ -363,6 +534,7 @@ async def booking_form_page(request: Request, equipment_id: str) -> Response:
     if current_user is None:
         return _unauthenticated_response(request)
 
+    request_now = now()
     db_path = _resolve_request_db_path(request)
     try:
         parsed_equipment_id = _parse_equipment_id(equipment_id)
@@ -376,22 +548,33 @@ async def booking_form_page(request: Request, equipment_id: str) -> Response:
             equipment=None,
             error=exc.message,
             status_code=404,
+            current_time=request_now,
         )
 
-    default_start, default_end = default_booking_slot_inputs()
+    default_start, default_end = default_booking_slot_inputs(request_now)
     query_start = request.query_params.get("start_time")
     query_end = request.query_params.get("end_time")
-    chosen_start = query_start if query_start is not None else default_start
-    if query_end is not None:
-        chosen_end = query_end
-    elif query_start is not None:
+    query_date = request.query_params.get("date")
+
+    if query_start is None and query_end is None and query_date is not None:
         try:
-            parsed_q_start = parse_booking_datetime(query_start, field_label="开始时间")
-            chosen_end = auto_end_datetime_local_for_start(parsed_q_start)
-        except (BookingValidationError, OverflowError):
-            chosen_end = default_end
+            parsed_q_date = parse_schedule_date(query_date, current_time=request_now)
+            date_slot = default_booking_slot_for_date(parsed_q_date, current_time=request_now)
+        except BookingValidationError:
+            date_slot = None
+        chosen_start, chosen_end = date_slot if date_slot is not None else (default_start, default_end)
     else:
-        chosen_end = default_end
+        chosen_start = query_start if query_start is not None else default_start
+        if query_end is not None:
+            chosen_end = query_end
+        elif query_start is not None:
+            try:
+                parsed_q_start = parse_booking_datetime(query_start, field_label="开始时间")
+                chosen_end = auto_end_datetime_local_for_start(parsed_q_start, current_time=request_now)
+            except (BookingValidationError, OverflowError):
+                chosen_end = default_end
+        else:
+            chosen_end = default_end
 
     initial_error = "设备已停用，暂不可预约" if equipment["status"] != "AVAILABLE" else None
     return _render_booking_page(
@@ -402,6 +585,7 @@ async def booking_form_page(request: Request, equipment_id: str) -> Response:
         form_end_time=chosen_end,
         error=initial_error,
         status_code=200,
+        current_time=request_now,
     )
 
 
@@ -506,6 +690,7 @@ async def submit_booking(request: Request, equipment_id: str) -> Response:
                 "message": success_msg,
             },
             status_code=200,
+            headers=SCHEDULE_NO_STORE_HEADERS,
         )
 
     default_start, default_end = default_booking_slot_inputs()
