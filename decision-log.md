@@ -216,6 +216,18 @@
 - **事后验证**：自动解锁并通过 `tests/test_nfr_performance.py::test_nfr02_real_pages`，在 50 用户 / 30 设备 / 1000 条有效预约数据集下连续预热 5 次 + 采样 50 次，设备目录页 `P95 = 6.701 ms`、单设备日程页 `P95 = 7.041 ms`（均远优于 `NFR-02` 的 `300 ms` 上限；合入 `main` `bc95059` 后全仓 `pytest` 164 项 `0 skipped, 0 failed`），同时闭环验证了架构决策 `D-005` 与 `D-006`。
 - **罗永煌交叉复核与主分支验收（2026-12-08）** 确认日程按半开区间查询并分级展示备注。复验所选日期预填、HTML/JSON 缓存保护、日期边界和权限投影，专项 26 项通过。针对 `9ba4e1d` 的正式评审通过，PR #17 以 Merge Commit 合入 [ca543ba](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/ca543bae4e8466911745e2628324ace910d7b65c)。合入后性能测试 11 项通过，目录页 P95 25.8161 ms，日程页 P95 26.0272 ms，均满足 300 ms 上限。 [正式评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/17#pullrequestreview-6243161807) · [主分支验收报告](docs/evidence/test-reports/ly-nfr02-main-report.md)
 
+
+## D-021  2026-12-08  修改实验 A 开工门槛，先留存同基线实现与独立复核记录
+
+- **参与者** 罗永煌（复核：刘昊文，已确认 2026-12-08）
+- **触发** 实验 A 开工时，操作者已核定基线、顺序和输入隔离，独立复核人尚未回复 [Issue #21](https://github.com/YaoZhengwei06020/labreserve-bmad/issues/21)。
+- **智能体的建议** 等复核人在 Issue 确认协议和共用评审清单，再冻结协议并启动两组开发。
+- **判断与依据** **修改**。罗永煌决定先开始开发，保留复核人的确认状态与评审职责。两组继续使用同一基线、宿主、模型和共用评审清单。对照组仅接收口述需求和源代码，先留存首次实现，再启动实验组。
+- **结果** 开工条件见 [实验协议](docs/evidence/experiment-a/protocol-start-record.md)。Y 的首轮实现为 [891faf6](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/891faf697d6596bf3f1d504765d0c3e45e8e673f)，后续通过实际 PR 评审确认差异和补齐项。
+- **事后验证** 已核对 Y 的基线文件一致性、规划文件隔离和首次实现结束时间。Y 专项测试 19 项通过，全量 144 项通过、1 项已知性能测试跳过。刘昊文已确认开工协议与时间线，Y 首轮评审已归档，最终指标待两组完成。 [对照组原始记录](docs/evidence/experiment-a/control-Y-US12-log.md)
+
+- **复核确认（2026-12-08 22:29:54）** 刘昊文确认共同基线、模型、执行顺序、输入隔离、两组共用评审及评分口径。该回复发生在两组实施后、独立首轮评审前。 [确认回复](https://github.com/YaoZhengwei06020/labreserve-bmad/issues/21#issuecomment-7520136268) · [协议归档](docs/evidence/experiment-a/protocol-frozen.md)
+
 ## D-022  2026-12-08  修改维护数据库选择，使预约和维护共享同一占用库
 
 - **参与者** 罗永煌（复核：刘昊文，已确认 2026-12-08）
@@ -225,3 +237,14 @@
 - **结果** 在审计和写操作共享的事务中校验冲突并保存维护结果。盲审其余发现和修订逐条列入 [实施规格](_bmad-output/implementation-artifacts/spec-4-2-maintenance-slots.md)。
 - **事后验证** 两个库使用同 ID 的不同角色，验证创建、重叠冲突、取消和重新预约均落在覆盖库，默认库零业务和审计变更。治理专项 43 项通过，全量 168 项通过、1 项日程页性能测试跳过。 [实施提交](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/6d1cb06defc6c4ccfe4343500626be44b8150009) · [实验组原始记录](docs/evidence/experiment-a/treatment-X-US11-log.md)
 - **交叉复核（2026-12-08 23:48:53，北京时间）** 刘昊文复核实现提交 6d1cb06，确认维护鉴权、读取和写入与预约使用同一数据库，同设备预约与维护的写锁互斥及双库同 ID 不同角色用例通过。共享会话解析的可选参数和设备详情入口符合 RULE-10 的最小集成边界。四项故事验收均通过，正式评审为 Approve。 [刘昊文的正式评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/23#pullrequestreview-6244096094)
+
+## D-023  2026-12-08  修正管理员取消顺序与统一占用审计视图
+
+- **参与者** 罗永煌（复核：刘昊文，已确认 2026-12-09）
+- **触发** US-12 的对照组首轮独立评审给出 Request changes，指出全局筛选、审计动作及取消幂等与正式故事验收条件存在差异。 [首轮评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6243766518)
+- **智能体首版方案** 口述需求只要求查询预约、取消他人的预约并记日志。首版因此按预约和成员 ID 筛选，取消前校验原因及排除本人，并复用成员取消动作码。
+- **判断与依据** **修改**。FR-13 与 ADR-003 要求从统一占用表查询预约和维护，按用户名和类型等条件筛选。BR-08、RULE-08 要求在事务内先验证会话和管理员角色，再对已取消记录幂等返回；首次取消允许处理本人预约且必须有原因。按 ADR-006 与匹配的数据库连接写 ADMIN_CANCEL_RESERVATION，并在管理页展示最近审计。
+- **结果** 管理页增加用户名、类型组合筛选及最近 20 条审计；管理会话、读取与写入统一选择请求的数据库路径。修订独立提交在首版和首轮评分之后。 [代码修订](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/f570d51736db4a8227bb7c8b8a51a01d91238bfa)
+- **事后验证** Windows 治理与认证专项 44 项通过，WSL 全量 173 项通过、零跳过。覆盖审计顺序、说明转义、本人取消、空原因重试幂等、锁前会话失效、混合 Accept 登录跳转、隔离库与原子回滚。 [实验过程](docs/evidence/experiment-a/control-Y-US12-log.md)
+
+- **复验确认（2026-12-09 00:16:45，北京时间）** 刘昊文对修订后的四项验收均给出通过，复跑全量 173 项通过、零跳过，并确认 D-021 与 D-023。 [正式复验](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6244589497)

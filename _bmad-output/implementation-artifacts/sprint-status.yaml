@@ -49,7 +49,7 @@ development_status:
   epic-4: in-progress
   4-1-my-reservations-and-cancel: done
   4-2-maintenance-slots: review
-  4-3-admin-bookings-and-audit: backlog
+  4-3-admin-bookings-and-audit: review
   epic-4-retrospective: optional
 
 stories:
@@ -239,11 +239,13 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: backlog
+    status: review
     requirements: [FR-13]
     experiment_a_role: control_Y
     card: _bmad-output/implementation-artifacts/stories/4-3-admin-bookings-and-audit.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_governance.py
+      - docs/evidence/experiment-a/control-Y-US12-log.md
 
 experiment_a:
   status: in-progress

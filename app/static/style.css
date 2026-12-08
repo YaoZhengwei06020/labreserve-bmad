@@ -122,6 +122,24 @@ body {
   font-size: 0.95rem;
 }
 
+.booking-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.booking-filters .form-group { flex: 1 1 160px; margin-bottom: 0; }
+.booking-filter-actions { display: flex; gap: 8px; }
+.admin-booking-table { overflow-x: auto; }
+.admin-booking-table td { vertical-align: top; overflow-wrap: anywhere; }
+.admin-booking-table small { display: block; color: var(--muted); }
+.admin-booking-table time { white-space: nowrap; }
+.booking-cancel-action summary { color: var(--danger); cursor: pointer; white-space: nowrap; }
+.booking-cancel-form { min-width: 12rem; margin-top: 8px; }
+.booking-cancel-form textarea { font-family: inherit; resize: vertical; }
+
 .badge {
   display: inline-block;
   padding: 2px 8px;
