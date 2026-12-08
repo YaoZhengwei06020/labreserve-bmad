@@ -1,7 +1,7 @@
 # LabReserve BMAD-Method v6.12.1 冲刺状态文件
 # 随真实开发、PR 与独立复核持续提交更新；严禁一次性从 backlog/ready-for-dev 跳至 done。
 generated: "12-04-2026 02:15"
-last_updated: "12-08-2026 22:32"
+last_updated: "12-08-2026 23:01"
 project: LabReserve
 project_key: LabReserve
 tracking_system: file-system
@@ -41,14 +41,14 @@ development_status:
   2-2-equipment-create-edit: done
   2-3-equipment-availability: done
   epic-2-retrospective: optional
-  epic-3: in-progress
-  3-1-equipment-schedule: review
+  epic-3: done
+  3-1-equipment-schedule: done
   3-2-create-reservation: done
   3-3-concurrent-reservation: done
   epic-3-retrospective: optional
   epic-4: in-progress
-  4-1-my-reservations-and-cancel: review
-  4-2-maintenance-slots: backlog
+  4-1-my-reservations-and-cancel: done
+  4-2-maintenance-slots: review
   4-3-admin-bookings-and-audit: review
   epic-4-retrospective: optional
 
@@ -153,13 +153,14 @@ stories:
     points: 3
     owner: 刘昊文
     reviewer: 罗永煌
-    status: review
+    status: done
     requirements: [FR-07, NFR-02]
     card: _bmad-output/implementation-artifacts/stories/3-1-equipment-schedule.md
     acceptance_evidence:
       - tests/test_booking.py
       - tests/test_nfr_performance.py
       - docs/evidence/test-reports/lhw-us07-nfr02-report.md
+      - docs/evidence/test-reports/ly-nfr02-main-report.md
       - docs/evidence/test-reports/lhw-us07-nfr02.json
       - docs/evidence/test-reports/lhw-us07.xml
       - docs/evidence/bmad-sessions/LiuHaowen-US07/summary.md
@@ -207,7 +208,7 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: review
+    status: done
     requirements: [FR-11]
     card: _bmad-output/implementation-artifacts/stories/4-1-my-reservations-and-cancel.md
     acceptance_evidence:
@@ -222,11 +223,14 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: backlog
+    status: review
     requirements: [FR-12]
     experiment_a_role: treatment_X
     card: _bmad-output/implementation-artifacts/stories/4-2-maintenance-slots.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_governance.py
+      - _bmad-output/implementation-artifacts/spec-4-2-maintenance-slots.md
+      - docs/evidence/experiment-a/treatment-X-US11-log.md
   US-12:
     bmad_key: 4-3-admin-bookings-and-audit
     title: 管理员全量预约筛选、异常取消与审计查询（实验 A：对照组 Y）

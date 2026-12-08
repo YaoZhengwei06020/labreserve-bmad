@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+
+{% block title %}维护时段管理 - LabReserve{% endblock %}
+
+{% block content %}
+{% if equipment %}
+<section class="card">
+  <h1>{{ equipment.name }}（{{ equipment.code }}）维护时段</h1>
+  <a href="/equipment/{{ equipment.id }}">返回设备详情</a>
+  {% if equipment.status == 'AVAILABLE' %}
+  <h2>新增维护</h2>
+  <form method="post" action="/equipment/{{ equipment.id }}/maintenance">
+    <div class="form-group">
+      <label for="maintenance-start">开始时间（北京时间）</label>
+      <input id="maintenance-start" name="start_time" type="datetime-local" step="1" required
+             value="{{ form_values.get('start_time', '') }}">
+    </div>
+    <div class="form-group">
+      <label for="maintenance-end">结束时间（北京时间）</label>
+      <input id="maintenance-end" name="end_time" type="datetime-local" step="1" required
+             value="{{ form_values.get('end_time', '') }}">
+    </div>
+    <div class="form-group">
+      <label for="maintenance-purpose">维护说明</label>
+      <textarea id="maintenance-purpose" name="purpose" required>{{ form_values.get('purpose', '') }}</textarea>
+    </div>
+    <button class="btn" type="submit">新增维护</button>
+  </form>
+  {% else %}
+  <p>设备已停用，仍可取消尚未开始的维护。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>维护记录</h2>
+  {% if slots %}
+  <div style="overflow-x: auto;">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">维护时段</th>
+          <th scope="col">维护说明</th>
+          <th scope="col">状态</th>
+          <th scope="col">取消维护</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for slot in slots %}
+        <tr id="maintenance-{{ slot.id }}">
+          <td>
+            <time datetime="{{ slot.start_time }}">{{ slot.start_time|replace('T', ' ') }}</time>
+            至
+            <time datetime="{{ slot.end_time }}">{{ slot.end_time|replace('T', ' ') }}</time>
+          </td>
+          <td>{{ slot.purpose }}</td>
+          <td>
+            {% if slot.status == 'CANCELLED' %}
+            <span class="badge badge-disabled">已取消</span>
+            {% else %}
+            <span class="badge badge-available">有效</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if slot.status == 'CANCELLED' %}
+              {% if slot.cancelled_at %}
+              <time datetime="{{ slot.cancelled_at }}">{{ slot.cancelled_at|replace('T', ' ') }}</time>
+              {% endif %}
+              {{ slot.cancel_reason or '—' }}
+            {% elif slot.start_time > current_time %}
+            <form method="post" action="/maintenance/{{ slot.id }}/cancel">
+              <div class="form-group">
+                <label for="cancel-reason-{{ slot.id }}">取消原因</label>
+                <input id="cancel-reason-{{ slot.id }}" name="reason" type="text" required>
+              </div>
+              <button type="submit" class="btn btn-danger btn-sm">取消维护</button>
+            </form>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>暂无维护记录。</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="card">
+  <h1>维护时段管理</h1>
+  <a href="/equipment">返回设备目录</a>
+</section>
+{% endif %}
+{% endblock %}

@@ -39,4 +39,4 @@
 
 - Windows，Python 3.13，治理与认证定向运行 44 项通过。
 - WSL2，Python 3.12，合入 US-07 日程代码后的全量回归 173 项通过、零跳过。报告一条既有 Starlette TestClient 弃用提示。
-- 首轮评分仍以 891faf6 为准。下一次刘昊文复验及最终合并待记录。
+- 首轮评分仍以 891faf6 为准。刘昊文于 2026-12-09 00:16:45（北京时间）完成复验，四项验收通过，全量 173 项通过、零跳过，确认 D-021 与 D-023。最终合并记录待归档。[正式复验](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6244589497)
