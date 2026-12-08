@@ -1,4 +1,4 @@
-"""US-01 login, logout, session revocation, and safe redirect tests."""
+"""US-01–US-03 authentication, session, current-user, and NFR-03 tests."""
 
 from __future__ import annotations
 
@@ -58,6 +58,24 @@ def admin_user(db_path: Path) -> dict[str, Any]:
             role="ADMIN",
         )
     return {"id": user_id, "username": "admin1", "password": PASSWORD}
+
+
+@pytest.fixture()
+def other_member(db_path: Path) -> dict[str, Any]:
+    with write_transaction(db_path) as conn:
+        user_id = create_user(
+            conn,
+            username="member2",
+            display_name="另一成员",
+            password=PASSWORD,
+            role="MEMBER",
+        )
+    return {
+        "id": user_id,
+        "username": "member2",
+        "display_name": "另一成员",
+        "password": PASSWORD,
+    }
 
 
 @pytest.fixture()
@@ -355,3 +373,215 @@ def test_stale_session_version_is_rejected(
         response = protected_client.get("/protected-page", follow_redirects=False)
 
     assert response.status_code == 302
+
+
+def test_profile_and_api_me_only_expose_current_user(
+    client: TestClient,
+    db_path: Path,
+    member: dict[str, Any],
+    other_member: dict[str, Any],
+) -> None:
+    with write_transaction(db_path) as conn:
+        equipment_id = int(
+            conn.execute(
+                """
+                INSERT INTO equipment (code, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                ("PROFILE-001", "个人中心测试设备", now_iso(), now_iso()),
+            ).lastrowid
+        )
+        conn.execute(
+            """
+            INSERT INTO time_slots (
+                equipment_id, user_id, slot_type, status, start_time, end_time, created_at
+            )
+            VALUES (?, ?, 'RESERVATION', 'ACTIVE', ?, ?, ?)
+            """,
+            (
+                equipment_id,
+                member["id"],
+                "2099-01-01T10:00:00+08:00",
+                "2099-01-01T11:00:00+08:00",
+                now_iso(),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO time_slots (
+                equipment_id, user_id, slot_type, status, start_time, end_time, created_at
+            )
+            VALUES (?, ?, 'RESERVATION', 'CANCELLED', ?, ?, ?)
+            """,
+            (
+                equipment_id,
+                member["id"],
+                "2099-01-01T12:00:00+08:00",
+                "2099-01-01T13:00:00+08:00",
+                now_iso(),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO time_slots (
+                equipment_id, user_id, slot_type, status, start_time, end_time, created_at
+            )
+            VALUES (?, ?, 'RESERVATION', 'ACTIVE', ?, ?, ?)
+            """,
+            (
+                equipment_id,
+                other_member["id"],
+                "2099-01-01T14:00:00+08:00",
+                "2099-01-01T15:00:00+08:00",
+                now_iso(),
+            ),
+        )
+
+    assert login(client, member["username"], member["password"]).status_code == 302
+
+    profile = client.get("/profile")
+    api_me = client.get("/api/me", params={"username": "member2", "user_id": 999})
+
+    assert profile.status_code == 200
+    assert profile.headers["cache-control"] == "no-store"
+    for expected in (member["username"], "成员一", "MEMBER", "<strong>1</strong> 条"):
+        assert expected in profile.text
+    assert other_member["username"] not in profile.text
+    assert other_member["display_name"] not in profile.text
+
+    assert api_me.status_code == 200
+    assert api_me.headers["cache-control"] == "no-store"
+    assert api_me.json() == {
+        "username": "member1",
+        "display_name": "成员一",
+        "role": "MEMBER",
+        "active_reservation_count": 1,
+    }
+
+
+def test_profile_and_api_me_require_login(client: TestClient) -> None:
+    profile = client.get("/profile", follow_redirects=False)
+    api_me = client.get("/api/me", follow_redirects=False)
+    mixed_accept = client.get(
+        "/profile",
+        headers={"Accept": "text/html, application/json"},
+        follow_redirects=False,
+    )
+
+    assert profile.status_code == 302
+    assert profile.headers["location"].startswith("/login?next=/profile")
+    assert api_me.status_code == 401
+    assert mixed_accept.status_code == 302
+
+
+def test_nfr03_all_protected_pages_and_apis_require_login(client: TestClient) -> None:
+    protected_pages = (
+        "/profile",
+        "/equipment",
+        "/equipment/1",
+        "/equipment/new",
+        "/equipment/1/edit",
+        "/equipment/1/book",
+        "/my-bookings",
+    )
+    for path in protected_pages:
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 302, path
+        assert response.headers["location"].startswith("/login?next="), path
+
+    api_response = client.get("/api/me", follow_redirects=False)
+    assert api_response.status_code == 401
+
+
+def test_nfr03_member_cannot_access_admin_equipment_endpoints(
+    client: TestClient,
+    db_path: Path,
+    member: dict[str, Any],
+) -> None:
+    with write_transaction(db_path) as conn:
+        equipment_id = int(
+            conn.execute(
+                """
+                INSERT INTO equipment (code, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                ("SEC-ADMIN-001", "越权测试设备", now_iso(), now_iso()),
+            ).lastrowid
+        )
+
+    assert login(client, member["username"], member["password"]).status_code == 302
+
+    responses = [
+        client.get("/equipment/new", follow_redirects=False),
+        client.post(
+            "/equipment/new",
+            data={"code": "FORBIDDEN", "name": "越权新增", "role": "ADMIN"},
+            follow_redirects=False,
+        ),
+        client.get(f"/equipment/{equipment_id}/edit", follow_redirects=False),
+        client.post(
+            f"/equipment/{equipment_id}/edit?role=ADMIN",
+            data={"code": "FORBIDDEN", "name": "越权修改", "role": "ADMIN"},
+            follow_redirects=False,
+        ),
+        client.post(
+            f"/equipment/{equipment_id}/status",
+            data={"status": "DISABLED", "role": "ADMIN"},
+            follow_redirects=False,
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [403] * len(responses)
+    with read_connection() as conn:
+        assert conn.execute("SELECT status FROM equipment WHERE id = ?", (equipment_id,)).fetchone()["status"] == "AVAILABLE"
+        assert conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0] == 0
+
+
+def test_nfr03_member_cannot_cancel_another_users_reservation(
+    client: TestClient,
+    db_path: Path,
+    member: dict[str, Any],
+    other_member: dict[str, Any],
+) -> None:
+    with write_transaction(db_path) as conn:
+        equipment_id = int(
+            conn.execute(
+                """
+                INSERT INTO equipment (code, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                ("SEC-CANCEL-001", "越权取消测试设备", now_iso(), now_iso()),
+            ).lastrowid
+        )
+        booking_id = int(
+            conn.execute(
+                """
+                INSERT INTO time_slots (
+                    equipment_id, user_id, slot_type, status, start_time, end_time, created_at
+                )
+                VALUES (?, ?, 'RESERVATION', 'ACTIVE', ?, ?, ?)
+                """,
+                (
+                    equipment_id,
+                    member["id"],
+                    "2099-01-02T10:00:00+08:00",
+                    "2099-01-02T11:00:00+08:00",
+                    now_iso(),
+                ),
+            ).lastrowid
+        )
+
+    assert login(client, other_member["username"], other_member["password"]).status_code == 302
+    response = client.post(
+        f"/bookings/{booking_id}/cancel",
+        headers={"Accept": "application/json"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 403
+    with read_connection() as conn:
+        booking = conn.execute(
+            "SELECT status FROM time_slots WHERE id = ?", (booking_id,)
+        ).fetchone()
+        assert booking["status"] == "ACTIVE"
+        assert conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0] == 0

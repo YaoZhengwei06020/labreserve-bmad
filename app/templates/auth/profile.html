@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}个人中心 · LabReserve{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1 style="margin-top: 0;">个人中心</h1>
+  <p style="color: var(--muted);">此页面仅展示当前登录账号的信息。</p>
+
+  <table class="table">
+    <tbody>
+      <tr>
+        <th style="width: 180px;">用户名</th>
+        <td><code>{{ current_user.username }}</code></td>
+      </tr>
+      <tr>
+        <th>显示名称</th>
+        <td>{{ current_user.display_name }}</td>
+      </tr>
+      <tr>
+        <th>角色</th>
+        <td>
+          {% if current_user.role == 'ADMIN' %}
+          <span class="badge badge-maintenance">管理员（ADMIN）</span>
+          {% else %}
+          <span class="badge badge-available">实验室成员（MEMBER）</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th>当前有效预约</th>
+        <td><strong>{{ active_reservation_count }}</strong> 条</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px;">
+    <a class="btn" href="/my-bookings">查看我的预约</a>
+    <a class="btn btn-secondary" href="/equipment">前往设备目录</a>
+  </div>
+</section>
+{% endblock %}
