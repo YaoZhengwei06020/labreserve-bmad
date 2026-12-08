@@ -32,3 +32,11 @@
 - **本地复验** 刘昊文在首版运行治理专项 19 项通过，全量 144 项通过、1 项跳过。
 
 [正式首轮评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6243766518) · [首版代码](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/891faf697d6596bf3f1d504765d0c3e45e8e673f) · [协议确认](protocol-frozen.md)
+
+## 首轮后的修订与回归
+
+[修订提交](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/f570d51736db4a8227bb7c8b8a51a01d91238bfa) 在独立首轮结果归档后补齐四项验收。管理页面按设备、用户名、预约或维护类型和状态组合筛选，展示最近审计。管理员可取消本人及他人的未来预约；首次写入 ADMIN_CANCEL_RESERVATION，权限通过后对已取消记录重试返回成功。修订同时覆盖浏览器混合 Accept 跳转和隔离数据库选择。
+
+- Windows，Python 3.13，治理与认证定向运行 44 项通过。
+- WSL2，Python 3.12，合入 US-07 日程代码后的全量回归 173 项通过、零跳过。报告一条既有 Starlette TestClient 弃用提示。
+- 首轮评分仍以 891faf6 为准。下一次刘昊文复验及最终合并待记录。
