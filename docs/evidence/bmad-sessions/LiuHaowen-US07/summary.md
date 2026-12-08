@@ -26,7 +26,7 @@
   - 结构化采样数据：[lhw-us07-nfr02.json](../../test-reports/lhw-us07-nfr02.json)
   - 全仓 JUnit XML（`145 passed, 0 skipped, 0 failed`）：[lhw-us07.xml](../../test-reports/lhw-us07.xml)
 - **人机决策与追踪更新**：
-  - `decision-log.md` 新增 `D-017`（推送前再次 `git fetch origin` 核对主干最新编号 `D-016` 后顺延；刘昊文个人主决策累计达 **4 条**：`D-010`、`D-011`、`D-016`、`D-017`）
+  - `decision-log.md` 新增 `D-019`（合入 PR #16 `D-017` 与 PR #14 `D-018` 后顺延编号；刘昊文个人主决策累计达 **4 条**：`D-010`、`D-011`、`D-016`、`D-019`）
   - 同步更新 `docs/traceability.md`（`FR-07`、`NFR-02` 置为 `review`）与 `_bmad-output/implementation-artifacts/sprint-status.yaml`（`US-07` / `3-1-equipment-schedule` 置为 `review`）
 
 ## 2. US-07 验收标准与跨模块契约自检表
@@ -42,4 +42,4 @@
 ## 3. 人机协作小结（供 `README.docx` 汇总）
 
 - **BMAD 与智能体帮助点**：`bmad-build` 的 `blind-hunter` 独立静态盲审精准捕获了单日晚间至零点时段 `[22:00, 次日 00:00)` 因 `end_time` 日期部分为次日而被误标为 `（跨日）` 的 `BR-03` 左闭右开边界问题，同时识别出普通成员查看日程时本人预约备注被一并屏蔽、未来日期跳预约缺少 `?date=` 上下文传递及单次请求多次调用 `now()` 的边界一致性细节。
-- **人类与工程纠偏点**：① 否决用 `substr(start_time, 1, 10) = ?` 函数前缀按日查表及 `SELECT ts.*, u.*` 全列透出的常规写法，强制改用当日左闭右开窗口套用 `RULE-03` 命中 `idx_time_slots_equip_active_range` 复合索引（兼顾跨零点维护可见性与 `7.04 ms` 极低 P95 延迟）并实施 SQL 白名单最小隐私投影（记录为 `D-017`）；② 严格恪守 `RULE-10` 模块隔离纪律，只读对齐 `detail.html` 与 `tests/test_nfr_performance.py` 契约而不触碰他人模块文件，使全仓 145 项测试首次实现 `0 skipped, 0 failed` 全绿闭环。
+- **人类与工程纠偏点**：① 否决用 `substr(start_time, 1, 10) = ?` 函数前缀按日查表及 `SELECT ts.*, u.*` 全列透出的常规写法，强制改用当日左闭右开窗口套用 `RULE-03` 命中 `idx_time_slots_equip_active_range` 复合索引（兼顾跨零点维护可见性与 `7.04 ms` 极低 P95 延迟）并实施 SQL 白名单最小隐私投影（记录为 `D-019`）；② 严格恪守 `RULE-10` 模块隔离纪律，只读对齐 `detail.html` 与 `tests/test_nfr_performance.py` 契约而不触碰他人模块文件，使全仓 145 项测试首次实现 `0 skipped, 0 failed` 全绿闭环。
