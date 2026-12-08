@@ -1,7 +1,7 @@
 # LabReserve BMAD-Method v6.12.1 冲刺状态文件
 # 随真实开发、PR 与独立复核持续提交更新；严禁一次性从 backlog/ready-for-dev 跳至 done。
 generated: "12-04-2026 02:15"
-last_updated: "12-08-2026 14:37"
+last_updated: "12-08-2026 21:48"
 project: LabReserve
 project_key: LabReserve
 tracking_system: file-system
@@ -49,7 +49,7 @@ development_status:
   epic-4: in-progress
   4-1-my-reservations-and-cancel: review
   4-2-maintenance-slots: backlog
-  4-3-admin-bookings-and-audit: backlog
+  4-3-admin-bookings-and-audit: review
   epic-4-retrospective: optional
 
 stories:
@@ -229,14 +229,16 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: backlog
+    status: review
     requirements: [FR-13]
     experiment_a_role: control_Y
     card: _bmad-output/implementation-artifacts/stories/4-3-admin-bookings-and-audit.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_governance.py
+      - docs/evidence/experiment-a/control-Y-US12-log.md
 
 experiment_a:
-  status: prepared-not-started
+  status: in-progress
   operator: 罗永煌
   reviewer: 刘昊文
   treatment_story: US-11
