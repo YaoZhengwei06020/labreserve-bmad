@@ -47,7 +47,7 @@ development_status:
   3-3-concurrent-reservation: done
   epic-3-retrospective: optional
   epic-4: in-progress
-  4-1-my-reservations-and-cancel: review
+  4-1-my-reservations-and-cancel: done
   4-2-maintenance-slots: backlog
   4-3-admin-bookings-and-audit: backlog
   epic-4-retrospective: optional
@@ -208,7 +208,7 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: review
+    status: done
     requirements: [FR-11]
     card: _bmad-output/implementation-artifacts/stories/4-1-my-reservations-and-cancel.md
     acceptance_evidence:
