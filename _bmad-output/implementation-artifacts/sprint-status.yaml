@@ -1,7 +1,7 @@
 # LabReserve BMAD-Method v6.12.1 冲刺状态文件
 # 随真实开发、PR 与独立复核持续提交更新；严禁一次性从 backlog/ready-for-dev 跳至 done。
 generated: "12-04-2026 02:15"
-last_updated: "12-07-2026 17:50"
+last_updated: "12-07-2026 21:10"
 project: LabReserve
 project_key: LabReserve
 tracking_system: file-system
@@ -46,8 +46,8 @@ development_status:
   3-2-create-reservation: done
   3-3-concurrent-reservation: done
   epic-3-retrospective: optional
-  epic-4: backlog
-  4-1-my-reservations-and-cancel: backlog
+  epic-4: in-progress
+  4-1-my-reservations-and-cancel: review
   4-2-maintenance-slots: backlog
   4-3-admin-bookings-and-audit: backlog
   epic-4-retrospective: optional
@@ -197,10 +197,13 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: backlog
+    status: review
     requirements: [FR-11]
     card: _bmad-output/implementation-artifacts/stories/4-1-my-reservations-and-cancel.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_governance.py
+      - docs/evidence/test-reports/ly-us10.xml
+      - docs/evidence/bmad-sessions/LuoYonghuang-US10/summary.md
   US-11:
     bmad_key: 4-2-maintenance-slots
     title: 管理员设置与取消设备维护时段（实验 A：实验组 X）

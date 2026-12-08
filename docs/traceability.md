@@ -16,7 +16,7 @@
 | FR-08 | 提交合法时段预约 | ADR-003, ADR-004 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（表单/JSON、边界与非法 ID 全覆盖，[Sprint 1 回归](evidence/test-reports/sprint1-closeout.xml)） | done |
 | FR-09 | 预约时长与提前量规则校验 | ADR-003 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（参数化边界全覆盖，[Sprint 1 回归](evidence/test-reports/sprint1-closeout.xml)） | done |
 | FR-10 | 并发冲突检测与原子锁定保护 | ADR-002, ADR-003, ADR-004 | US-09 | [tests/test_booking.py](../tests/test_booking.py)（预约/维护 2×5 重叠与取消重约）· [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py)（[实测报告](evidence/test-reports/lhw-us09-nfr01-report.md)，[Sprint 1 回归](evidence/test-reports/sprint1-closeout.xml)） | done |
-| FR-11 | 查看个人预约与开始前自主取消 | ADR-003, ADR-004, ADR-006 | US-10 | [验收矩阵草案](us-10-acceptance-draft.md)，`tests/test_governance.py` 待接入 | pending |
+| FR-11 | 查看个人预约与开始前自主取消 | ADR-003, ADR-004, ADR-006 | US-10 | [tests/test_governance.py](../tests/test_governance.py)（列表隔离、归属与时间边界、幂等审计/回滚、取消后重约，[测试报告](evidence/test-reports/ly-us10.xml)） | review |
 | FR-12 | 管理员设置/取消设备维护时段（实验 A：X） | ADR-003, ADR-004, ADR-006 | US-11 | `tests/test_governance.py`（待实现） | pending |
 | FR-13 | 管理员全量筛选、异常取消与审计（实验 A：Y） | ADR-005, ADR-006 | US-12 | `tests/test_governance.py`（待实现） | pending |
 

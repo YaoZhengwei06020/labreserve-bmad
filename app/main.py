@@ -15,6 +15,7 @@ from app.auth.deps import get_current_user
 from app.booking import booking_router
 from app.db import init_db
 from app.equipment import equipment_router
+from app.governance import governance_router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -39,7 +40,7 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(auth_router)          # Epic 1 - 郑焰
 app.include_router(equipment_router)     # Epic 2 - 姚政伟
 app.include_router(booking_router)     # Epic 3 - 刘昊文
-# app.include_router(governance_router)  # Epic 4 - 罗永煌
+app.include_router(governance_router)  # Epic 4 - 罗永煌
 
 
 @app.get("/")

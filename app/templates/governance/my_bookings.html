@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}我的预约 - LabReserve{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1>我的预约</h1>
+  {% if reservations %}
+  <div style="overflow-x: auto;">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">设备</th>
+          <th scope="col">预约时段</th>
+          <th scope="col">状态</th>
+          <th scope="col">取消记录</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for reservation in reservations %}
+        <tr id="booking-{{ reservation.id }}">
+          <td>
+            <a href="/equipment/{{ reservation.equipment_id }}">{{ reservation.equipment_name }}</a>
+            <small>{{ reservation.equipment_code }}</small>
+          </td>
+          <td>
+            <time datetime="{{ reservation.start_time }}">{{ reservation.start_time|replace('T', ' ') }}</time>
+            至
+            <time datetime="{{ reservation.end_time }}">{{ reservation.end_time|replace('T', ' ') }}</time>
+          </td>
+          <td>
+            {% if reservation.status == 'CANCELLED' %}
+            <span class="badge badge-disabled">已取消</span>
+            {% else %}
+            <span class="badge badge-available">有效</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if reservation.status == 'CANCELLED' %}
+              {% if reservation.cancelled_at %}
+              <time datetime="{{ reservation.cancelled_at }}">{{ reservation.cancelled_at|replace('T', ' ') }}</time>
+              {% endif %}
+              {{ reservation.cancel_reason or '—' }}
+            {% else %}
+            —
+            {% endif %}
+          </td>
+          <td>
+            {% if current_user.role == 'MEMBER' and reservation.status == 'ACTIVE' and reservation.start_time > current_time %}
+            <form method="post" class="inline-form" action="/bookings/{{ reservation.id }}/cancel">
+              <button type="submit" class="btn btn-danger btn-sm">取消预约</button>
+            </form>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>你还没有预约。</p>
+  <a class="btn btn-secondary" href="/equipment">查看设备目录</a>
+  {% endif %}
+</section>
+{% endblock %}
