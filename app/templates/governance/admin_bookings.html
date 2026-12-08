@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block title %}预约管理 - LabReserve{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1>预约管理</h1>
+  <form class="booking-filters" method="get" action="/admin/bookings">
+    <div class="form-group">
+      <label for="equipment_id">设备</label>
+      <select id="equipment_id" name="equipment_id">
+        <option value="">全部设备</option>
+        {% for equipment in equipment_options %}
+        <option value="{{ equipment.id }}"{% if filters.equipment_id == equipment.id %} selected{% endif %}>
+          {{ equipment.name }}（{{ equipment.code }}）
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="user_id">成员</label>
+      <select id="user_id" name="user_id">
+        <option value="">全部成员</option>
+        {% for member in member_options %}
+        <option value="{{ member.id }}"{% if filters.user_id == member.id %} selected{% endif %}>
+          {{ member.display_name }}（{{ member.username }}）
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="status">状态</label>
+      <select id="status" name="status">
+        <option value="">全部状态</option>
+        {% for status, label in status_labels.items() %}
+        <option value="{{ status }}"{% if filters.status == status %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="booking-filter-actions">
+      <button class="btn" type="submit">筛选</button>
+      {% if filters or error %}<a class="btn btn-secondary" href="/admin/bookings">清除筛选</a>{% endif %}
+    </div>
+  </form>
+
+  {% if reservations %}
+  <div class="admin-booking-table">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">设备</th>
+          <th scope="col">预约成员</th>
+          <th scope="col">预约时段</th>
+          <th scope="col">状态</th>
+          <th scope="col">取消记录</th>
+          <th scope="col">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for reservation in reservations %}
+        <tr id="booking-{{ reservation.id }}">
+          <td>
+            <a href="/equipment/{{ reservation.equipment_id }}">{{ reservation.equipment_name }}</a>
+            <small>{{ reservation.equipment_code }}</small>
+          </td>
+          <td>{{ reservation.member_name }}<small>{{ reservation.member_username }}</small></td>
+          <td>
+            <time datetime="{{ reservation.start_time }}">{{ reservation.start_time|replace('T', ' ') }}</time>
+            至
+            <time datetime="{{ reservation.end_time }}">{{ reservation.end_time|replace('T', ' ') }}</time>
+            {% if reservation.purpose %}<small>{{ reservation.purpose }}</small>{% endif %}
+          </td>
+          <td>
+            <span class="badge {{ 'badge-disabled' if reservation.status == 'CANCELLED' else 'badge-available' }}">
+              {{ status_labels[reservation.status] }}
+            </span>
+          </td>
+          <td>
+            {% if reservation.status == 'CANCELLED' %}
+              {{ reservation.cancel_reason or '—' }}
+              {% if reservation.cancelled_by_name %}<small>{{ reservation.cancelled_by_name }}</small>{% endif %}
+              {% if reservation.cancelled_at %}
+              <small><time datetime="{{ reservation.cancelled_at }}">{{ reservation.cancelled_at|replace('T', ' ') }}</time></small>
+              {% endif %}
+            {% else %}
+            —
+            {% endif %}
+          </td>
+          <td>
+            {% if reservation.user_id != current_user.id and reservation.status == 'ACTIVE' and reservation.start_time > current_time %}
+            <details class="booking-cancel-action"{% if editing_booking_id == reservation.id %} open{% endif %}>
+              <summary>取消预约</summary>
+              <form method="post" class="booking-cancel-form" action="/admin/bookings/{{ reservation.id }}/cancel{{ filter_query }}">
+                <div class="form-group">
+                  <label for="reason-{{ reservation.id }}">取消原因</label>
+                  <textarea id="reason-{{ reservation.id }}" name="reason" rows="2" required></textarea>
+                </div>
+                <button class="btn btn-danger btn-sm" type="submit">确认取消</button>
+              </form>
+            </details>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif filters %}
+  <p>没有符合筛选条件的预约。</p>
+  {% elif not error %}
+  <p>暂无预约。</p>
+  {% endif %}
+</section>
+{% endblock %}

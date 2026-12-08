@@ -1,4 +1,4 @@
-"""Acceptance and transaction regressions for personal bookings (US-10)."""
+"""Acceptance and transaction regressions for personal and administrative bookings."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -225,12 +225,14 @@ def test_unknown_or_maintenance_slot_returns_not_found(client, db_path, lab):
     assert _cancel_state(db_path, maintenance) == (("ACTIVE", None, None, None), [])
 
 
-def test_audit_failure_rolls_back_cancellation(client, db_path, lab, monkeypatch):
+@pytest.mark.parametrize("admin_cancel", [False, True], ids=["member", "admin"])
+def test_audit_failure_rolls_back_cancellation(client, db_path, lab, monkeypatch, admin_cancel):
     from app.governance import service
 
-    owner, _, _, equipment = lab
+    owner, _, admin, equipment = lab
     slot = _insert_slot(db_path, owner, equipment, START)
-    _login(client, owner)
+    _login(client, admin if admin_cancel else owner)
+    url = f"/admin/bookings/{slot}/cancel" if admin_cancel else f"/bookings/{slot}/cancel"
 
     real_record_audit = service.record_audit
 
@@ -240,7 +242,7 @@ def test_audit_failure_rolls_back_cancellation(client, db_path, lab, monkeypatch
 
     monkeypatch.setattr(service, "record_audit", fail_audit)
     with frozen_clock(NOW), pytest.raises(RuntimeError, match="simulated audit failure"):
-        client.post(f"/bookings/{slot}/cancel", headers=AS_JSON)
+        client.post(url, json={"reason": "设备需要校准"}, headers=AS_JSON)
     assert _cancel_state(db_path, slot) == (("ACTIVE", None, None, None), [])
 
 
@@ -281,3 +283,148 @@ def test_two_simultaneous_cancels_create_one_audit(client, db_path, lab):
     state, audit = _cancel_state(db_path, slot)
     assert state[0] == "CANCELLED"
     assert audit == [(owner, "CANCEL_RESERVATION", state[3])]
+
+
+def test_admin_list_combines_equipment_member_and_status_filters(client, db_path, lab):
+    owner, other, admin, equipment = lab
+    with write_transaction(db_path) as conn:
+        second_equipment = conn.execute(
+            """
+            INSERT INTO equipment (code, name, status, created_at, updated_at)
+            VALUES ('US10-E02', '测试离心机', 'DISABLED', ?, ?)
+            """,
+            (format_iso(NOW), format_iso(NOW)),
+        ).lastrowid
+    match = _insert_slot(db_path, owner, equipment, START)
+    wrong_member = _insert_slot(db_path, other, equipment, START + timedelta(hours=1))
+    wrong_equipment = _insert_slot(db_path, owner, second_equipment, START + timedelta(hours=2))
+    wrong_status = _insert_slot(db_path, owner, equipment, START, cancelled=True)
+    maintenance = _insert_slot(db_path, owner, equipment, START + timedelta(hours=3), slot_type="MAINTENANCE")
+    _login(client, admin)
+
+    with frozen_clock(NOW):
+        all_bookings = client.get("/admin/bookings")
+        filtered = client.get("/admin/bookings", params={"equipment_id": equipment, "user_id": owner, "status": "ACTIVE"})
+        disabled_equipment = client.get("/admin/bookings", params={"equipment_id": second_equipment})
+        cancelled = client.get("/admin/bookings", params={"status": "CANCELLED"})
+    assert all_bookings.status_code == filtered.status_code == 200
+    assert filtered.headers["cache-control"] == "no-store"
+    assert f'id="booking-{match}"' in filtered.text
+    assert 'value="ACTIVE" selected' in filtered.text
+    for excluded in (wrong_member, wrong_equipment, wrong_status):
+        assert f'id="booking-{excluded}"' in all_bookings.text
+        assert f'id="booking-{excluded}"' not in filtered.text
+    assert f'id="booking-{maintenance}"' not in all_bookings.text
+    assert f'id="booking-{wrong_equipment}"' in disabled_equipment.text
+    assert f'id="booking-{wrong_status}"' in cancelled.text
+    assert f'id="booking-{match}"' not in cancelled.text
+
+    empty = client.get("/admin/bookings", params={"equipment_id": 9999})
+    assert empty.status_code == 200 and "没有符合筛选条件的预约" in empty.text
+    for params in ({"equipment_id": 2**63}, {"user_id": "bad"}, {"status": "UNKNOWN"}):
+        invalid = client.get("/admin/bookings", params=params)
+        assert invalid.status_code == 400 and f'id="booking-{match}"' not in invalid.text
+
+
+def test_admin_booking_routes_reject_unauthenticated_users_and_members(client, db_path, lab):
+    owner, _, _, equipment = lab
+    slot = _insert_slot(db_path, owner, equipment, START)
+    url = f"/admin/bookings/{slot}/cancel"
+    with frozen_clock(NOW):
+        assert client.get("/admin/bookings", follow_redirects=False).status_code == 302
+        assert client.post(url, json={"reason": "设备需要校准"}).status_code == 401
+        _login(client, owner)
+        assert client.get("/admin/bookings").status_code == 403
+        assert client.post(url, json={"reason": "设备需要校准", "role": "ADMIN"}).status_code == 403
+    assert _cancel_state(db_path, slot) == (("ACTIVE", None, None, None), [])
+
+
+def test_admin_cancellation_requires_reason_and_audits_once(client, db_path, lab):
+    owner, other, admin, equipment = lab
+    slot = _insert_slot(db_path, owner, equipment, START)
+    params = {"equipment_id": equipment, "user_id": owner, "status": "ACTIVE"}
+    url = f"/admin/bookings/{slot}/cancel"
+    reason = "设备需要校准 <通知成员>"
+    _login(client, admin)
+
+    with frozen_clock(NOW):
+        page = client.get("/admin/bookings", params=params)
+        assert f'action="{url}?equipment_id={equipment}&amp;user_id={owner}&amp;status=ACTIVE"' in page.text
+        invalid = client.post(url, params=params, data={"reason": "  "})
+        assert invalid.status_code == 400 and "请填写取消原因" in invalid.text
+        assert 'class="booking-cancel-action" open' in invalid.text
+        assert client.post(url, json={"reason": 123}).status_code == 400
+        assert client.post(url, json={"reason": "设备\0校准"}).status_code == 400
+        invalid_unicode = client.post(
+            url, content=r'{"reason":"\ud800"}', headers={"Content-Type": "application/json"}
+        )
+        assert invalid_unicode.status_code == 400
+        assert _cancel_state(db_path, slot) == (("ACTIVE", None, None, None), [])
+
+        result = client.post(url, params=params, data={"reason": f"  {reason}  "}, follow_redirects=False)
+        assert result.status_code == 303
+        filtered = client.get(result.headers["location"])
+        assert "预约已取消" in filtered.text and f'id="booking-{slot}"' not in filtered.text
+        assert 'value="ACTIVE" selected' in filtered.text
+        cancelled = client.get("/admin/bookings", params={"status": "CANCELLED"})
+        assert f'id="booking-{slot}"' in cancelled.text
+        assert "设备需要校准 &lt;通知成员&gt;" in cancelled.text
+        assert f'action="{url}' not in cancelled.text
+        state, audit = _cancel_state(db_path, slot)
+        assert state == ("CANCELLED", format_iso(NOW), admin, reason)
+        assert audit == [(admin, "CANCEL_RESERVATION", reason)]
+        with read_connection(db_path) as conn:
+            logged_at = conn.execute("SELECT created_at FROM audit_logs WHERE target_id = ?", (slot,)).fetchone()
+        assert logged_at["created_at"] == format_iso(NOW)
+
+        with TestClient(app) as member_client:
+            _login(member_client, owner)
+            assert "设备需要校准 &lt;通知成员&gt;" in member_client.get("/my-bookings").text
+            _login(member_client, other)
+            payload = {"start_time": format_iso(START), "end_time": format_iso(END)}
+            assert member_client.post(f"/equipment/{equipment}/book", json=payload).status_code == 200
+
+    with frozen_clock(START):
+        assert client.post(url, json={"reason": "重复提交的原因"}).status_code == 200
+    assert _cancel_state(db_path, slot) == (state, audit)
+
+
+def test_admin_cannot_cancel_started_own_or_maintenance_slots(client, db_path, lab):
+    owner, other, admin, equipment = lab
+    started = _insert_slot(db_path, owner, equipment, START - timedelta(hours=1))
+    at_start = _insert_slot(db_path, other, equipment, START)
+    own = _insert_slot(db_path, admin, equipment, START + timedelta(hours=1))
+    maintenance = _insert_slot(
+        db_path, admin, equipment, START + timedelta(hours=2), slot_type="MAINTENANCE"
+    )
+    _login(client, admin)
+
+    with frozen_clock(START):
+        page = client.get("/admin/bookings")
+        for slot, status in ((started, 400), (at_start, 400), (own, 403), (maintenance, 404), (2**63, 404)):
+            url = f"/admin/bookings/{slot}/cancel"
+            assert f'action="{url}' not in page.text
+            assert client.post(url, json={"reason": "设备需要校准"}).status_code == status
+    for slot in (started, at_start, own, maintenance):
+        assert _cancel_state(db_path, slot) == (("ACTIVE", None, None, None), [])
+
+
+def test_admin_role_change_before_transaction_is_rechecked(client, db_path, lab, monkeypatch):
+    from app.governance import router as routes
+
+    owner, _, admin, equipment = lab
+    slot = _insert_slot(db_path, owner, equipment, START)
+    _login(client, admin)
+    cancel = routes.admin_cancel_reservation
+
+    def demote_before_write(*args, **kwargs):
+        with write_transaction(db_path) as conn:
+            conn.execute("UPDATE users SET role = 'MEMBER' WHERE id = ?", (admin,))
+        return cancel(*args, **kwargs)
+
+    monkeypatch.setattr(routes, "admin_cancel_reservation", demote_before_write)
+    with frozen_clock(NOW):
+        response = client.post(f"/admin/bookings/{slot}/cancel", data={"reason": "设备需要校准"})
+    assert response.status_code == 403
+    assert f'id="booking-{slot}"' not in response.text
+    assert _cancel_state(db_path, slot) == (("ACTIVE", None, None, None), [])
