@@ -1,14 +1,14 @@
-"""Domain validation and atomic reservation service for Epic 3 (US-08, US-09)."""
+"""Domain validation, equipment schedule query, and atomic reservation service for Epic 3 (US-07, US-08, US-09)."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import re
 import sqlite3
 from typing import Any
 
-from app.clock import format_iso, now, parse_iso, to_shanghai
+from app.clock import SHANGHAI_TZ, format_iso, now, parse_iso, to_shanghai
 from app.config import (
     MAX_ADVANCE_DAYS,
     MAX_BOOKING_MINUTES,
@@ -28,6 +28,8 @@ _EXPLICIT_ISO_DATETIME_RE = re.compile(
 _SUBSECOND_ISO_DATETIME_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}\.\d+(?:[Zz]|[+-]\d{2}:\d{2})?$"
 )
+_STRICT_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_WEEKDAY_LABELS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 
 class BookingError(Exception):
@@ -206,6 +208,245 @@ def get_equipment_for_booking(
     return dict(row)
 
 
+def parse_schedule_date(
+    date_raw: object = None,
+    *,
+    current_time: datetime | None = None,
+    equipment: dict[str, Any] | None = None,
+) -> date:
+    """Resolve optional YYYY-MM-DD schedule date or default to app.clock.now() Beijing date (RULE-02)."""
+    if date_raw is None:
+        ref_now = to_shanghai(current_time) if current_time is not None else now()
+        target_date = ref_now.date()
+        try:
+            _ = target_date + timedelta(days=1)
+        except OverflowError as exc:
+            raise BookingValidationError("当前日期超出日程查询支持范围", equipment=equipment) from exc
+        return target_date
+
+    if isinstance(date_raw, (list, tuple)):
+        raise BookingValidationError("查询日期参数不允许重复提交多个值", equipment=equipment)
+    if not isinstance(date_raw, str):
+        raise BookingValidationError("查询日期格式无效，请使用 YYYY-MM-DD 格式", equipment=equipment)
+
+    candidate = date_raw.strip()
+    if not candidate:
+        raise BookingValidationError("查询日期不能为空，请使用 YYYY-MM-DD 格式", equipment=equipment)
+    if not _STRICT_ISO_DATE_RE.match(candidate):
+        raise BookingValidationError(
+            "查询日期格式无效，请使用 YYYY-MM-DD 格式（如 2026-12-06）",
+            equipment=equipment,
+        )
+    try:
+        parsed_date = date.fromisoformat(candidate)
+        # Ensure the half-open day upper bound [YYYY-MM-DD, next_day) never overflows date.max.
+        _ = parsed_date + timedelta(days=1)
+    except (ValueError, OverflowError) as exc:
+        raise BookingValidationError(
+            "查询日期不是合法的公历日期或超出支持范围",
+            equipment=equipment,
+        ) from exc
+    return parsed_date
+
+
+def build_schedule_quick_dates(
+    *,
+    selected_date: date | None = None,
+    current_time: datetime | None = None,
+    days: int = MAX_ADVANCE_DAYS,
+) -> list[dict[str, Any]]:
+    """Build 7-day quick-switch date metadata starting from controllable Beijing today (FR-07, RULE-02)."""
+    ref_now = to_shanghai(current_time) if current_time is not None else now()
+    today = ref_now.date()
+    items: list[dict[str, Any]] = []
+    for offset in range(max(1, days)):
+        try:
+            candidate_date = today + timedelta(days=offset)
+            _ = candidate_date + timedelta(days=1)
+        except OverflowError:
+            break
+        iso_str = candidate_date.isoformat()
+        short_md = candidate_date.strftime("%m-%d")
+        weekday_str = _WEEKDAY_LABELS[candidate_date.weekday()]
+        relative_tag = "今日" if offset == 0 else ("明日" if offset == 1 else weekday_str)
+        items.append(
+            {
+                "date": iso_str,
+                "short_md": short_md,
+                "weekday": weekday_str,
+                "label": f"{short_md}（{relative_tag}）",
+                "is_today": offset == 0,
+                "is_selected": selected_date == candidate_date if selected_date is not None else False,
+            }
+        )
+    return items
+
+
+def get_equipment_schedule(
+    equipment_id: int,
+    date_raw: object = None,
+    *,
+    viewer_role: str = "MEMBER",
+    viewer_user_id: int | None = None,
+    current_time: datetime | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Query single-day ACTIVE reservations & maintenance windows using RULE-03 half-open bounds (US-07, FR-07, NFR-02).
+
+    Uses [YYYY-MM-DDT00:00:00+08:00, next_dayT00:00:00+08:00) with `status = 'ACTIVE' AND start_time < ? AND end_time > ?`
+    so SQLite range-scans `idx_time_slots_equip_active_range` without function-prefix scans and captures cross-midnight
+    maintenance windows. Strictly projects `users.display_name` (never exposing `username` / `password_hash` / `user_id`),
+    while hiding other members' private reservation notes from ordinary `MEMBER` viewers (members see public maintenance
+    notes and their own reservation notes; `ADMIN` viewers see all notes).
+    """
+    if (
+        not isinstance(equipment_id, int)
+        or isinstance(equipment_id, bool)
+        or equipment_id <= 0
+        or equipment_id > SQLITE_MAX_INT64
+    ):
+        raise EquipmentNotFoundError("设备不存在")
+    if viewer_role not in ("MEMBER", "ADMIN"):
+        raise BookingValidationError("无效的查看者角色")
+    if viewer_user_id is not None and (
+        not isinstance(viewer_user_id, int)
+        or isinstance(viewer_user_id, bool)
+        or viewer_user_id <= 0
+        or viewer_user_id > SQLITE_MAX_INT64
+    ):
+        raise BookingValidationError("无效的查看者用户身份")
+
+    ref_now = to_shanghai(current_time) if current_time is not None else now()
+
+    with read_connection(db_path) as conn:
+        # Hold a single consistent SQLite WAL read snapshot across equipment + time_slots queries.
+        conn.execute("BEGIN;")
+        try:
+            equipment_row = conn.execute(
+                """
+                SELECT id, code, name, location, description, status, created_at, updated_at
+                FROM equipment
+                WHERE id = ?
+                """,
+                (equipment_id,),
+            ).fetchone()
+            if equipment_row is None:
+                raise EquipmentNotFoundError("设备不存在")
+            equipment_snapshot = dict(equipment_row)
+
+            target_date = parse_schedule_date(
+                date_raw,
+                current_time=ref_now,
+                equipment=equipment_snapshot,
+            )
+            next_date = target_date + timedelta(days=1)
+            window_start_iso = format_iso(
+                datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=SHANGHAI_TZ)
+            )
+            window_end_iso = format_iso(
+                datetime(next_date.year, next_date.month, next_date.day, 0, 0, 0, tzinfo=SHANGHAI_TZ)
+            )
+
+            rows = conn.execute(
+                """
+                SELECT
+                    ts.id,
+                    ts.user_id,
+                    ts.slot_type,
+                    ts.status,
+                    ts.start_time,
+                    ts.end_time,
+                    ts.purpose,
+                    u.display_name AS owner_display_name
+                FROM time_slots AS ts
+                JOIN users AS u ON u.id = ts.user_id
+                WHERE ts.equipment_id = ?
+                  AND ts.status = 'ACTIVE'
+                  AND ts.start_time < ?
+                  AND ts.end_time > ?
+                ORDER BY ts.start_time ASC, ts.id ASC
+                """,
+                (equipment_id, window_end_iso, window_start_iso),
+            ).fetchall()
+        finally:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+
+    is_admin_viewer = viewer_role == "ADMIN"
+    selected_date_iso = target_date.isoformat()
+    slots: list[dict[str, Any]] = []
+    reservation_count = 0
+    maintenance_count = 0
+
+    for row in rows:
+        slot_type = str(row["slot_type"])
+        is_maintenance = slot_type == "MAINTENANCE"
+        if is_maintenance:
+            maintenance_count += 1
+            type_label = "维护"
+        else:
+            reservation_count += 1
+            type_label = "预约"
+
+        start_iso = str(row["start_time"])
+        end_iso = str(row["end_time"])
+        start_date_part = start_iso[:10]
+        end_date_part = end_iso[:10]
+        start_hm = start_iso[11:16]
+        end_hm = end_iso[11:16]
+        # Half-open [start_iso, end_iso) crosses outside [window_start_iso, window_end_iso) only when it strictly
+        # extends before 00:00 of selected_date or strictly past 00:00 of next_date (BR-03: [22:00, next 00:00) is single-day).
+        is_cross_day = (start_iso < window_start_iso) or (end_iso > window_end_iso)
+        display_start = f"{start_date_part} {start_hm}" if is_cross_day else start_hm
+        display_end = f"{end_date_part} {end_hm}" if (is_cross_day or end_date_part != selected_date_iso) else end_hm
+
+        is_owner = viewer_user_id is not None and int(row["user_id"]) == viewer_user_id
+        raw_purpose = str(row["purpose"] or "").strip()
+        projected_note = raw_purpose if (is_maintenance or is_admin_viewer or is_owner) else ""
+
+        slots.append(
+            {
+                "id": int(row["id"]),
+                "slot_type": slot_type,
+                "type_label": type_label,
+                "status": str(row["status"]),
+                "start_time": start_iso,
+                "end_time": end_iso,
+                "start_hm": start_hm,
+                "end_hm": end_hm,
+                "display_start": display_start,
+                "display_end": display_end,
+                "is_cross_day": is_cross_day,
+                "display_name": str(row["owner_display_name"]),
+                "note": projected_note,
+            }
+        )
+
+    prev_date_iso = (target_date - timedelta(days=1)).isoformat() if target_date > date.min else None
+    next_date_iso = next_date.isoformat() if next_date < date.max else None
+    quick_dates = build_schedule_quick_dates(selected_date=target_date, current_time=ref_now)
+    can_book_selected_date = (
+        equipment_snapshot["status"] == "AVAILABLE"
+        and default_booking_slot_for_date(target_date, current_time=ref_now) is not None
+    )
+
+    return {
+        "equipment": equipment_snapshot,
+        "selected_date": selected_date_iso,
+        "today_date": ref_now.date().isoformat(),
+        "prev_date": prev_date_iso,
+        "next_date": next_date_iso,
+        "window_start": window_start_iso,
+        "window_end": window_end_iso,
+        "quick_dates": quick_dates,
+        "can_book_selected_date": can_book_selected_date,
+        "slots": slots,
+        "total_active_count": len(slots),
+        "reservation_count": reservation_count,
+        "maintenance_count": maintenance_count,
+    }
+
+
 def _aligned_window_max_end(ref_now: datetime) -> datetime:
     """Return the latest 30-minute aligned end_time <= ref_now + MAX_ADVANCE_DAYS."""
     max_dt = (ref_now + timedelta(days=MAX_ADVANCE_DAYS)).replace(second=0, microsecond=0)
@@ -242,6 +483,36 @@ def default_booking_slot_inputs(current_time: datetime | None = None) -> tuple[s
         start_dt += timedelta(minutes=SLOT_GRANULARITY_MINUTES)
     end_str = auto_end_datetime_local_for_start(start_dt, current_time=ref_now)
     return start_dt.strftime("%Y-%m-%dT%H:%M"), end_str
+
+
+def default_booking_slot_for_date(
+    target_date: date,
+    *,
+    current_time: datetime | None = None,
+) -> tuple[str, str] | None:
+    """Compute a valid prefilled (start, end) slot on target_date if within the 7-day booking window."""
+    ref_now = to_shanghai(current_time) if current_time is not None else now()
+    today = ref_now.date()
+    if target_date < today:
+        return None
+    max_end_dt = _aligned_window_max_end(ref_now)
+    if target_date == today:
+        start_str, end_str = default_booking_slot_inputs(ref_now)
+        if not start_str.startswith(today.isoformat()):
+            return None
+        return start_str, end_str
+
+    preferred_start = datetime(target_date.year, target_date.month, target_date.day, 9, 0, 0, tzinfo=SHANGHAI_TZ)
+    earliest_start = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0, tzinfo=SHANGHAI_TZ)
+    min_delta = timedelta(minutes=MIN_BOOKING_MINUTES)
+    if preferred_start > ref_now and preferred_start + min_delta <= max_end_dt:
+        chosen_start = preferred_start
+    elif earliest_start > ref_now and earliest_start + min_delta <= max_end_dt:
+        chosen_start = earliest_start
+    else:
+        return None
+    end_str = auto_end_datetime_local_for_start(chosen_start, current_time=ref_now)
+    return chosen_start.strftime("%Y-%m-%dT%H:%M"), end_str
 
 
 def window_bounds_datetime_local(current_time: datetime | None = None) -> tuple[str, str]:

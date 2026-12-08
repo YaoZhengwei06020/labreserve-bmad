@@ -1,4 +1,4 @@
-"""Comprehensive parameterized tests for US-08 & US-09 (reservation creation, time windows, 5-shape overlaps & cancel-rebook)."""
+"""Comprehensive parameterized tests for US-07, US-08 & US-09 (equipment schedule, reservation creation, time windows, 5-shape overlaps & cancel-rebook)."""
 
 from __future__ import annotations
 
@@ -1212,3 +1212,806 @@ def test_pr_review_regressions_latest_slot_prefill_clamp_int64_overflow_and_surr
         json_missing_dup.status_code,
     ) == (404, 404, 404, 404)
     assert _count_slots_and_audits(db_path) == (1, 1)
+
+
+# ---------------------------------------------------------------------------
+# US-07 (3-1-equipment-schedule): Single-equipment daily schedule tests
+# ---------------------------------------------------------------------------
+
+
+def _insert_raw_slot(
+    db_path: Path,
+    *,
+    equipment_id: int,
+    user_id: int,
+    slot_type: str,
+    status: str,
+    start_time: str,
+    end_time: str,
+    purpose: str = "",
+    cancel_reason: str | None = None,
+) -> int:
+    """Insert a reservation or maintenance row directly for US-07 schedule verification."""
+    with write_transaction(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO time_slots (
+                equipment_id, user_id, slot_type, status, start_time, end_time,
+                purpose, cancel_reason, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                equipment_id,
+                user_id,
+                slot_type,
+                status,
+                start_time,
+                end_time,
+                purpose,
+                cancel_reason,
+                "2026-12-05T09:00:00+08:00",
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def test_us07_schedule_auth_guard_redirects_html_and_401_json(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """RULE-05 & FR-02: Unauthenticated / inactive / revoked sessions cannot view schedules."""
+    equip_id = seeded_lab["equip_a"]
+
+    # 1. Anonymous browser GET -> 302 redirect to /login?next=... (including non-numeric ID, no 422 leak)
+    r_html = client.get(f"/equipment/{equip_id}/schedule?date=2026-12-06", follow_redirects=False)
+    assert r_html.status_code == 302
+    assert r_html.headers["location"].startswith("/login?next=")
+    assert "schedule" in r_html.headers["location"]
+
+    r_non_int = client.get("/equipment/E001/schedule", follow_redirects=False)
+    assert r_non_int.status_code == 302
+
+    # 2. Anonymous JSON GET -> 401
+    r_json = client.get(
+        f"/equipment/{equip_id}/schedule?date=2026-12-06",
+        headers={"Accept": "application/json"},
+        follow_redirects=False,
+    )
+    assert r_json.status_code == 401
+
+    # 3. Disabled account cookie -> 302 / 401
+    _login_cookie(client, db_path, seeded_lab["inactive_id"])
+    assert client.get(f"/equipment/{equip_id}/schedule", follow_redirects=False).status_code == 302
+    assert (
+        client.get(
+            f"/equipment/{equip_id}/schedule",
+            headers={"Accept": "application/json"},
+            follow_redirects=False,
+        ).status_code
+        == 401
+    )
+
+    # 4. Revoked session_version token -> 302 / 401
+    stale_token = _make_session_token(db_path, seeded_lab["member_id"])
+    with write_transaction(db_path) as conn:
+        conn.execute("UPDATE users SET session_version = session_version + 1 WHERE id = ?", (seeded_lab["member_id"],))
+    client.cookies.set(SESSION_COOKIE_NAME, stale_token)
+    assert client.get(f"/equipment/{equip_id}/schedule", follow_redirects=False).status_code == 302
+    assert (
+        client.get(
+            f"/equipment/{equip_id}/schedule",
+            headers={"Accept": "application/json"},
+            follow_redirects=False,
+        ).status_code
+        == 401
+    )
+
+
+def test_us07_ac1_active_reservation_and_maintenance_ordered_while_cancelled_hidden(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """US-07 AC 1: Distinguish ACTIVE '预约' vs '维护' in ascending start_time order and hide CANCELLED rows."""
+    equip_a = seeded_lab["equip_a"]
+    equip_b = seeded_lab["equip_b"]
+
+    # Insert out of chronological order + cancelled slots + another equipment's slot
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["other_member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-06T14:00:00+08:00",
+        end_time="2026-12-06T15:30:00+08:00",
+        purpose="下午预约",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["admin_id"],
+        slot_type="MAINTENANCE",
+        status="ACTIVE",
+        start_time="2026-12-06T09:00:00+08:00",
+        end_time="2026-12-06T10:30:00+08:00",
+        purpose="激光功率计定期校准",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["member_id"],
+        slot_type="RESERVATION",
+        status="CANCELLED",
+        start_time="2026-12-06T11:00:00+08:00",
+        end_time="2026-12-06T12:00:00+08:00",
+        purpose="已取消预约绝不可见",
+        cancel_reason="临时取消",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["admin_id"],
+        slot_type="MAINTENANCE",
+        status="CANCELLED",
+        start_time="2026-12-06T16:00:00+08:00",
+        end_time="2026-12-06T17:00:00+08:00",
+        purpose="已取消维护绝不可见",
+        cancel_reason="改期",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_b,
+        user_id=seeded_lab["other_member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-06T12:30:00+08:00",
+        end_time="2026-12-06T13:30:00+08:00",
+        purpose="其他设备占用",
+    )
+
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    with frozen_clock(FIXED_NOW):
+        resp = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-06")
+        resp_json = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-06",
+            headers={"Accept": "application/json"},
+        )
+
+    assert resp.status_code == 200
+    html = resp.text
+    # Pure SSR rule verification (RULE-09)
+    assert "/static/style.css" in html
+    assert "cdn." not in html.lower()
+    assert "localstorage" not in html.lower()
+
+    # Active maintenance & active reservation both rendered with distinct badges and HH:MM times in ascending order
+    assert 'data-slot-type="MAINTENANCE"' in html
+    assert 'data-slot-type="RESERVATION"' in html
+    assert '<span class="badge badge-maintenance">维护</span>' in html
+    assert '<span class="badge badge-reservation">预约</span>' in html
+    assert "09:00" in html and "10:30" in html
+    assert "14:00" in html and "15:30" in html
+    assert "激光功率计定期校准" in html
+    assert "罗永煌" in html
+    assert html.index("09:00") < html.index("14:00")
+
+    # Cancelled rows & other equipment rows must never appear
+    assert "11:00" not in html and "12:00" not in html
+    assert "16:00" not in html and "17:00" not in html
+    assert "12:30" not in html and "13:30" not in html
+    assert "已取消预约绝不可见" not in html
+    assert "已取消维护绝不可见" not in html
+
+    assert resp_json.status_code == 200
+    payload = resp_json.json()
+    assert payload["date"] == "2026-12-06"
+    assert payload["total_active_count"] == 2
+    assert payload["reservation_count"] == 1
+    assert payload["maintenance_count"] == 1
+    assert [(s["slot_type"], s["type_label"], s["start_hm"], s["end_hm"]) for s in payload["slots"]] == [
+        ("MAINTENANCE", "维护", "09:00", "10:30"),
+        ("RESERVATION", "预约", "14:00", "15:30"),
+    ]
+
+
+def test_us07_ac2_adjacent_slots_and_midnight_boundaries_preserved_in_order(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """US-07 AC 2 & BR-03: Adjacent [10:00, 11:00) and [11:00, 12:00) coexist in exact order; exact-midnight neighbors do not bleed."""
+    equip_a = seeded_lab["equip_a"]
+
+    # Previous day ending at exact 00:00 of 2026-12-06 -> must NOT appear on 2026-12-06
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-05T22:00:00+08:00",
+        end_time="2026-12-06T00:00:00+08:00",
+    )
+    # Insert second adjacent slot BEFORE first to verify deterministic ORDER BY start_time ASC, id ASC
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["other_member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-06T11:00:00+08:00",
+        end_time="2026-12-06T12:00:00+08:00",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-06T10:00:00+08:00",
+        end_time="2026-12-06T11:00:00+08:00",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["admin_id"],
+        slot_type="MAINTENANCE",
+        status="ACTIVE",
+        start_time="2026-12-06T12:00:00+08:00",
+        end_time="2026-12-06T13:00:00+08:00",
+        purpose="午间相邻维护",
+    )
+    # Next day starting at exact 00:00 of 2026-12-07 -> must NOT appear on 2026-12-06
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-07T00:00:00+08:00",
+        end_time="2026-12-07T01:00:00+08:00",
+    )
+
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    with frozen_clock(FIXED_NOW):
+        resp = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-06")
+        resp_json = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-06",
+            headers={"Accept": "application/json"},
+        )
+
+    assert resp.status_code == 200
+    assert resp_json.status_code == 200
+    slots = resp_json.json()["slots"]
+    assert [(s["start_hm"], s["end_hm"], s["slot_type"]) for s in slots] == [
+        ("10:00", "11:00", "RESERVATION"),
+        ("11:00", "12:00", "RESERVATION"),
+        ("12:00", "13:00", "MAINTENANCE"),
+    ]
+
+    pos_first = resp.text.index("<code>10:00</code> – <code>11:00</code>")
+    pos_second = resp.text.index("<code>11:00</code> – <code>12:00</code>")
+    pos_third = resp.text.index("<code>12:00</code> – <code>13:00</code>")
+    assert pos_first < pos_second < pos_third
+    assert "22:00" not in resp.text
+    assert "01:00" not in resp.text
+
+
+def test_us07_cross_midnight_and_multiday_maintenance_visible_and_hits_composite_index(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """RULE-03: Half-open day query captures cross-midnight/multi-day maintenance and uses idx_time_slots_equip_active_range."""
+    equip_a = seeded_lab["equip_a"]
+
+    # Cross-midnight maintenance: starts 2026-12-05 22:00, ends 2026-12-06 02:30
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["admin_id"],
+        slot_type="MAINTENANCE",
+        status="ACTIVE",
+        start_time="2026-12-05T22:00:00+08:00",
+        end_time="2026-12-06T02:30:00+08:00",
+        purpose="夜间跨零点低温泵抽真空维护",
+    )
+    # Multi-day maintenance: spans 2026-12-07 18:00 -> 2026-12-09 08:00 (covers entire 2026-12-08)
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["admin_id"],
+        slot_type="MAINTENANCE",
+        status="ACTIVE",
+        start_time="2026-12-07T18:00:00+08:00",
+        end_time="2026-12-09T08:00:00+08:00",
+        purpose="跨多日年度主镜深度检修",
+    )
+
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    with frozen_clock(FIXED_NOW):
+        day5 = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-05")
+        day6 = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-06")
+        day8 = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-08")
+
+    for page in (day5, day6):
+        assert page.status_code == 200
+        assert "夜间跨零点低温泵抽真空维护" in page.text
+        assert "2026-12-05 22:00" in page.text
+        assert "2026-12-06 02:30" in page.text
+        assert "（跨日）" in page.text
+
+    assert day8.status_code == 200
+    assert "跨多日年度主镜深度检修" in day8.text
+    assert "2026-12-07 18:00" in day8.text
+    assert "2026-12-09 08:00" in day8.text
+    assert "夜间跨零点低温泵抽真空维护" not in day8.text
+
+    # Verify SQLite query planner uses idx_time_slots_equip_active_range (no substr full scan)
+    with read_connection(db_path) as conn:
+        plan_rows = conn.execute(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT ts.id, ts.slot_type, ts.status, ts.start_time, ts.end_time, ts.purpose, u.display_name
+            FROM time_slots AS ts
+            JOIN users AS u ON u.id = ts.user_id
+            WHERE ts.equipment_id = ?
+              AND ts.status = 'ACTIVE'
+              AND ts.start_time < ?
+              AND ts.end_time > ?
+            ORDER BY ts.start_time ASC, ts.id ASC
+            """,
+            (equip_a, "2026-12-07T00:00:00+08:00", "2026-12-06T00:00:00+08:00"),
+        ).fetchall()
+    plan_text = " | ".join(" ".join(str(col) for col in row) for row in plan_rows)
+    assert "idx_time_slots_equip_active_range" in plan_text
+
+
+def test_us07_ac3_default_controllable_beijing_clock_quick_7days_and_disabled_equipment(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """US-07 AC 3 & BR-06: Omitting date uses app.clock.now() Beijing date (even when UTC is previous day); 7-day quick links & DISABLED schedule work."""
+    equip_a = seeded_lab["equip_a"]
+    equip_disabled = seeded_lab["equip_disabled"]
+
+    # 2026-12-09T00:20:00+08:00 corresponds to 2026-12-08T16:20:00Z -> verifies Beijing date 2026-12-09!
+    early_beijing_morning = datetime(2026, 12, 9, 0, 20, 0, tzinfo=SHANGHAI_TZ)
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["other_member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-09T09:30:00+08:00",
+        end_time="2026-12-09T11:00:00+08:00",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_disabled,
+        user_id=seeded_lab["member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-09T14:00:00+08:00",
+        end_time="2026-12-09T15:00:00+08:00",
+    )
+
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    with frozen_clock(early_beijing_morning):
+        default_page = client.get(f"/equipment/{equip_a}/schedule")
+        empty_next_day = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-10")
+        disabled_page = client.get(f"/equipment/{equip_disabled}/schedule")
+
+    assert default_page.status_code == 200
+    assert "2026-12-09 有效占用日程" in default_page.text
+    assert "09:30" in default_page.text and "11:00" in default_page.text
+    # Jump-to-booking main link carries selected bookable date & detail link for AVAILABLE equipment
+    assert f'href="/equipment/{equip_a}/book?date=2026-12-09"' in default_page.text
+    assert f'href="/equipment/{equip_a}"' in default_page.text
+    # 7-day quick date switcher starting from controllable Beijing today (2026-12-09 .. 2026-12-15)
+    for offset in range(7):
+        expected_day = (early_beijing_morning.date() + timedelta(days=offset)).isoformat()
+        assert f"/equipment/{equip_a}/schedule?date={expected_day}" in default_page.text
+
+    # Empty day friendly message
+    assert empty_next_day.status_code == 200
+    assert "暂无有效预约或维护占用" in empty_next_day.text
+
+    # DISABLED equipment preserves existing ACTIVE slots on schedule but hides active booking jump button (BR-06)
+    assert disabled_page.status_code == 200
+    assert "已停用 (DISABLED)" in disabled_page.text
+    assert "14:00" in disabled_page.text and "15:00" in disabled_page.text
+    assert f'/equipment/{equip_disabled}/book' not in disabled_page.text
+
+
+@pytest.mark.parametrize(
+    "bad_date_query",
+    [
+        "date=",
+        "date=%20%20%20",
+        "date=not-a-date",
+        "date=2026-02-30",
+        "date=2026-13-01",
+        "date=2026/12/06",
+        "date=2026-12-6",
+        "date=20261206",
+        "date=2026-W49-6",
+        "date=2026-12-06T10:00",
+        "date=9999-12-31",
+        "date=2026-12-06&date=2026-12-07",
+    ],
+)
+def test_us07_invalid_date_returns_400_in_html_and_json(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+    bad_date_query: str,
+) -> None:
+    """Invalid, non-canonical, overflow (9999-12-31), or duplicate date query parameters must return HTTP 400."""
+    equip_a = seeded_lab["equip_a"]
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+
+    with frozen_clock(FIXED_NOW):
+        r_html = client.get(f"/equipment/{equip_a}/schedule?{bad_date_query}")
+        r_json = client.get(
+            f"/equipment/{equip_a}/schedule?{bad_date_query}",
+            headers={"Accept": "application/json"},
+        )
+
+    assert r_html.status_code == 400, f"Query {bad_date_query} HTML expected 400, got {r_html.status_code}"
+    assert "alert-error" in r_html.text
+    assert "激光共聚焦显微镜" in r_html.text
+    assert r_json.status_code == 400, f"Query {bad_date_query} JSON expected 400, got {r_json.status_code}"
+    assert "detail" in r_json.json()
+
+
+@pytest.mark.parametrize(
+    "bad_equip_id",
+    [
+        "999999",
+        "0",
+        "-7",
+        "E001",
+        str((1 << 63) + 99),
+    ],
+)
+def test_us07_nonexistent_or_overflow_equipment_returns_404_consistently(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+    bad_equip_id: str,
+) -> None:
+    """US-07 AC 3: Non-existent, non-integer, or >INT64 equipment IDs return 404 across HTML & JSON (even with invalid date)."""
+    from app.booking.service import get_equipment_schedule
+
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    with frozen_clock(FIXED_NOW):
+        r_html = client.get(f"/equipment/{bad_equip_id}/schedule")
+        r_json = client.get(
+            f"/equipment/{bad_equip_id}/schedule",
+            headers={"Accept": "application/json"},
+        )
+        r_html_bad_date = client.get(f"/equipment/{bad_equip_id}/schedule?date=invalid")
+        r_json_bad_date = client.get(
+            f"/equipment/{bad_equip_id}/schedule?date=invalid",
+            headers={"Accept": "application/json"},
+        )
+
+    assert (
+        r_html.status_code,
+        r_json.status_code,
+        r_html_bad_date.status_code,
+        r_json_bad_date.status_code,
+    ) == (404, 404, 404, 404)
+    assert "未找到指定设备" in r_html.text
+
+    if bad_equip_id.lstrip("-").isdigit():
+        with pytest.raises(EquipmentNotFoundError):
+            get_equipment_schedule(int(bad_equip_id), db_path=db_path)
+
+
+def test_us07_privacy_projection_hides_username_hash_and_private_purpose_from_members(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """FR-07 & RULE-05: Ordinary members see only display_name and public maintenance notes; username/password_hash/private purpose never leak."""
+    equip_a = seeded_lab["equip_a"]
+
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["other_member_id"],
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-06T10:00:00+08:00",
+        end_time="2026-12-06T11:30:00+08:00",
+        purpose="保密课题_单细胞测序样本编号X99",
+    )
+    _insert_raw_slot(
+        db_path,
+        equipment_id=equip_a,
+        user_id=seeded_lab["admin_id"],
+        slot_type="MAINTENANCE",
+        status="ACTIVE",
+        start_time="2026-12-06T13:00:00+08:00",
+        end_time="2026-12-06T14:00:00+08:00",
+        purpose="公开通知_物镜浸油清洁保养",
+    )
+
+    # 1. Ordinary MEMBER query (even with forged ?role=ADMIN&user_id=... parameters!)
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    with frozen_clock(FIXED_NOW):
+        member_html_resp = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-06&role=ADMIN&user_id={seeded_lab['admin_id']}"
+        )
+        member_json_resp = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-06&role=ADMIN",
+            headers={"Accept": "application/json"},
+        )
+
+    assert member_html_resp.status_code == 200
+    assert member_json_resp.status_code == 200
+    member_html = member_html_resp.text
+    member_json_raw = member_json_resp.text
+
+    # Display names and public maintenance notes ARE visible
+    assert "罗永煌" in member_html
+    assert "公开通知_物镜浸油清洁保养" in member_html
+    assert "罗永煌" in member_json_raw
+    assert "公开通知_物镜浸油清洁保养" in member_json_raw
+
+    # Sensitive identity fields and other members' reservation purpose MUST NOT leak in HTML or JSON
+    for forbidden in (
+        "member_lyh",
+        "admin_lab",
+        "member_lhw",
+        "disabled_member",
+        "scrypt$",
+        "password_hash",
+        "session_version",
+        "user_id",
+        "保密课题_单细胞测序样本编号X99",
+    ):
+        assert forbidden not in member_html, f"Leaked {forbidden!r} in member schedule HTML"
+        assert forbidden not in member_json_raw, f"Leaked {forbidden!r} in member schedule JSON"
+
+    # 1b. Reservation owner (other_member) CAN see their own reservation purpose, still without username/hash leaks
+    _login_cookie(client, db_path, seeded_lab["other_member_id"])
+    with frozen_clock(FIXED_NOW):
+        owner_html_resp = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-06")
+        owner_json_resp = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-06",
+            headers={"Accept": "application/json"},
+        )
+    assert owner_html_resp.status_code == 200
+    assert owner_html_resp.headers.get("cache-control") == "no-store"
+    assert owner_json_resp.headers.get("cache-control") == "no-store"
+    assert member_html_resp.headers.get("cache-control") == "no-store"
+    assert member_json_resp.headers.get("cache-control") == "no-store"
+    assert "保密课题_单细胞测序样本编号X99" in owner_html_resp.text
+    assert owner_json_resp.json()["slots"][0]["note"] == "保密课题_单细胞测序样本编号X99"
+    for owner_forbidden in ("member_lyh", "admin_lab", "scrypt$", "password_hash", "session_version", "user_id"):
+        assert owner_forbidden not in owner_html_resp.text
+        assert owner_forbidden not in owner_json_resp.text
+
+    # 2. Authoritative ADMIN session can inspect reservation purpose, while still never leaking username / password_hash
+    _login_cookie(client, db_path, seeded_lab["admin_id"])
+    with frozen_clock(FIXED_NOW):
+        admin_html_resp = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-06")
+        admin_json_resp = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-06",
+            headers={"Accept": "application/json"},
+        )
+    assert admin_html_resp.status_code == 200
+    assert "保密课题_单细胞测序样本编号X99" in admin_html_resp.text
+    assert admin_json_resp.json()["slots"][0]["note"] == "保密课题_单细胞测序样本编号X99"
+    for still_forbidden in ("member_lyh", "admin_lab", "scrypt$", "password_hash", "session_version", "user_id"):
+        assert still_forbidden not in admin_html_resp.text
+        assert still_forbidden not in admin_json_resp.text
+
+    # 3. Verify app.state.db_path override support on schedule endpoint (architecture.md §5)
+    from app.db import init_db
+
+    alt_db = tmp_path / "alt_state_schedule.db"
+    init_db(alt_db)
+    with frozen_clock(FIXED_NOW), write_transaction(alt_db) as conn:
+        alt_uid = create_user(
+            conn,
+            username="alt_member",
+            display_name="独立状态库成员",
+            password="AltPass#123",
+            role="MEMBER",
+        )
+        alt_eq = int(
+            conn.execute(
+                """
+                INSERT INTO equipment (code, name, location, description, status, created_at, updated_at)
+                VALUES ('ALT-01', '状态库隔离光谱仪', '实验楼 101', '', 'AVAILABLE', ?, ?)
+                """,
+                (now_iso(), now_iso()),
+            ).lastrowid
+        )
+    _insert_raw_slot(
+        alt_db,
+        equipment_id=alt_eq,
+        user_id=alt_uid,
+        slot_type="RESERVATION",
+        status="ACTIVE",
+        start_time="2026-12-06T15:00:00+08:00",
+        end_time="2026-12-06T16:30:00+08:00",
+    )
+    prev_state_db = getattr(client.app.state, "db_path", None)
+    client.app.state.db_path = alt_db
+    try:
+        _login_cookie(client, alt_db, alt_uid)
+        with frozen_clock(FIXED_NOW):
+            alt_resp = client.get(f"/equipment/{alt_eq}/schedule?date=2026-12-06")
+        assert alt_resp.status_code == 200
+        assert "状态库隔离光谱仪" in alt_resp.text
+        assert "独立状态库成员" in alt_resp.text
+        assert "15:00" in alt_resp.text and "16:30" in alt_resp.text
+    finally:
+        if prev_state_db is None:
+            if hasattr(client.app.state, "db_path"):
+                delattr(client.app.state, "db_path")
+        else:
+            client.app.state.db_path = prev_state_db
+
+
+def test_us07_end_to_end_detail_to_schedule_to_book_evening_midnight_and_date_extremes(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """Blind-review regressions:
+    1. End-to-end flow: detail.html schedule link -> schedule future date -> book?date=... prefill -> POST book -> schedule reflection.
+    2. Single-day evening slot [22:00, next 00:00) on its own day is NOT mislabeled as cross-day (BR-03).
+    3. Calendar extremes 0001-01-01 / 9999-12-30 hide out-of-range prev/next buttons; invalid viewer_role raises 400.
+    """
+    from app.booking.service import get_equipment_schedule
+
+    equip_a = seeded_lab["equip_a"]
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+
+    with frozen_clock(FIXED_NOW):
+        # 1. Verify detail.html links cleanly to /equipment/{id}/schedule
+        detail_resp = client.get(f"/equipment/{equip_a}")
+        assert detail_resp.status_code == 200
+        schedule_href = f"/equipment/{equip_a}/schedule"
+        assert f'href="{schedule_href}"' in detail_resp.text
+
+        # Switch to future date 2026-12-08 and follow contextual book?date=2026-12-08 link
+        sched_future = client.get(f"{schedule_href}?date=2026-12-08")
+        assert sched_future.status_code == 200
+        assert f'href="/equipment/{equip_a}/book?date=2026-12-08"' in sched_future.text
+
+        book_prefill = client.get(f"/equipment/{equip_a}/book?date=2026-12-08")
+        assert book_prefill.status_code == 200
+        assert 'value="2026-12-08T09:00"' in book_prefill.text
+        assert 'value="2026-12-08T10:00"' in book_prefill.text
+
+        create_resp = client.post(
+            f"/equipment/{equip_a}/book",
+            data={
+                "start_time": "2026-12-08T22:00",
+                "end_time": "2026-12-09T00:00",
+                "purpose": "本人晚间至零点共聚焦实验",
+            },
+        )
+        assert create_resp.status_code == 200
+
+        # 2. Revisit 2026-12-08 schedule: evening slot [22:00, next 00:00) is single-day (NOT cross-day!)
+        sched_after = client.get(f"{schedule_href}?date=2026-12-08")
+        sched_after_json = client.get(
+            f"{schedule_href}?date=2026-12-08",
+            headers={"Accept": "application/json"},
+        )
+        assert sched_after.status_code == 200
+        assert "本人晚间至零点共聚焦实验" in sched_after.text
+        assert "22:00" in sched_after.text
+        assert "2026-12-09 00:00" in sched_after.text
+        assert "（跨日）" not in sched_after.text
+
+        slot_item = sched_after_json.json()["slots"][0]
+        assert slot_item["is_cross_day"] is False
+        assert slot_item["display_start"] == "22:00"
+        assert slot_item["display_end"] == "2026-12-09 00:00"
+
+        # And on 2026-12-09, the [22:00, 2026-12-09T00:00) half-open slot does NOT appear at all
+        sched_next = client.get(f"{schedule_href}?date=2026-12-09", headers={"Accept": "application/json"})
+        assert sched_next.status_code == 200
+        assert sched_next.json()["slots"] == []
+
+        # 3. Calendar extremes: 0001-01-01 hides '前一天', 9999-12-30 hides '后一天'
+        min_day = client.get(f"{schedule_href}?date=0001-01-01")
+        max_day = client.get(f"{schedule_href}?date=9999-12-30")
+        assert min_day.status_code == 200
+        assert ">前一天<" not in min_day.text
+        assert ">后一天<" in min_day.text
+        assert max_day.status_code == 200
+        assert ">前一天<" in max_day.text
+        assert ">后一天<" not in max_day.text
+
+        # Invaliddate page <title> must not mislabel the 400 error page with today's date
+        bad_day = client.get(f"{schedule_href}?date=bad")
+        assert bad_day.status_code == 400
+        assert "(2026-12-05)" not in bad_day.text
+
+        # Invalid viewer_role in service fails closed
+        with pytest.raises(BookingValidationError):
+            get_equipment_schedule(equip_a, "2026-12-08", viewer_role="GUEST", db_path=db_path)
+
+
+def test_us07_pr17_review_main_booking_button_carries_date_empty_hint_and_no_store_headers(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """PR #17 review regressions:
+    1. On a bookable selected date (e.g. 2026-12-10 when today is 2026-12-07), the main '申请预约' button
+       itself carries ?date=2026-12-10, and following that exact href prefills 2026-12-10 on the booking form.
+    2. When the selected date is outside the bookable window (past date or > +7 days), the empty-schedule
+       hint accurately states the date is outside the bookable window instead of prompting to book that day,
+       and the main button falls back to /equipment/{id}/book without the unbookable date.
+    3. Both HTML and JSON schedule responses (including personalized owner notes and 400/404 responses)
+       set Cache-Control: no-store.
+    """
+    import re
+
+    equip_a = seeded_lab["equip_a"]
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    dec07_now = datetime(2026, 12, 7, 9, 0, 0, tzinfo=SHANGHAI_TZ)
+
+    with frozen_clock(dec07_now):
+        # 1. Bookable future date 2026-12-10 -> extract primary '申请预约' button href and follow it
+        sched_dec10 = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-10")
+        assert sched_dec10.status_code == 200
+        assert sched_dec10.headers.get("cache-control") == "no-store"
+        assert "您可以点击上方“申请预约”锁定该日实验机时" in sched_dec10.text
+
+        btn_match = re.search(r'<a[^>]+href="([^"]+)"[^>]*>申请预约</a>', sched_dec10.text)
+        assert btn_match is not None
+        main_btn_href = btn_match.group(1)
+        assert main_btn_href == f"/equipment/{equip_a}/book?date=2026-12-10"
+
+        form_page = client.get(main_btn_href)
+        assert form_page.status_code == 200
+        assert 'value="2026-12-10T09:00"' in form_page.text
+        assert 'value="2026-12-10T10:00"' in form_page.text
+
+        # 2. Out-of-window empty dates (past 2026-12-06 and beyond +7 days 2026-12-15)
+        for unbookable_date in ("2026-12-06", "2026-12-15"):
+            out_page = client.get(f"/equipment/{equip_a}/schedule?date={unbookable_date}")
+            assert out_page.status_code == 200
+            assert out_page.headers.get("cache-control") == "no-store"
+            assert "不在可预约时间窗口内" in out_page.text
+            assert "锁定该日实验机时" not in out_page.text
+            out_btn = re.search(r'<a[^>]+href="([^"]+)"[^>]*>申请预约</a>', out_page.text)
+            assert out_btn is not None
+            assert out_btn.group(1) == f"/equipment/{equip_a}/book"
+
+        # 3. JSON response and error responses also set Cache-Control: no-store
+        sched_json = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-10",
+            headers={"Accept": "application/json"},
+        )
+        bad_json = client.get(
+            f"/equipment/{equip_a}/schedule?date=invalid",
+            headers={"Accept": "application/json"},
+        )
+        missing_json = client.get(
+            "/equipment/999999/schedule",
+            headers={"Accept": "application/json"},
+        )
+        assert sched_json.status_code == 200
+        assert sched_json.headers.get("cache-control") == "no-store"
+        assert bad_json.status_code == 400
+        assert bad_json.headers.get("cache-control") == "no-store"
+        assert missing_json.status_code == 404
+        assert missing_json.headers.get("cache-control") == "no-store"
