@@ -48,7 +48,7 @@ development_status:
   epic-3-retrospective: optional
   epic-4: in-progress
   4-1-my-reservations-and-cancel: done
-  4-2-maintenance-slots: backlog
+  4-2-maintenance-slots: review
   4-3-admin-bookings-and-audit: backlog
   epic-4-retrospective: optional
 
@@ -223,11 +223,14 @@ stories:
     points: 3
     owner: 罗永煌
     reviewer: 刘昊文
-    status: backlog
+    status: review
     requirements: [FR-12]
     experiment_a_role: treatment_X
     card: _bmad-output/implementation-artifacts/stories/4-2-maintenance-slots.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_governance.py
+      - _bmad-output/implementation-artifacts/spec-4-2-maintenance-slots.md
+      - docs/evidence/experiment-a/treatment-X-US11-log.md
   US-12:
     bmad_key: 4-3-admin-bookings-and-audit
     title: 管理员全量预约筛选、异常取消与审计查询（实验 A：对照组 Y）
@@ -243,7 +246,7 @@ stories:
     acceptance_evidence: []
 
 experiment_a:
-  status: prepared-not-started
+  status: in-progress
   operator: 罗永煌
   reviewer: 刘昊文
   treatment_story: US-11

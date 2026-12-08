@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from app.db import read_connection, write_transaction
@@ -50,13 +51,13 @@ def authenticate_user(username: object, password: object) -> dict[str, Any] | No
     return _public_user(row)
 
 
-def resolve_session_user(token: str | None) -> dict[str, Any] | None:
+def resolve_session_user(token: str | None, *, db_path: Path | str | None = None) -> dict[str, Any] | None:
     """Resolve an active user from a signed token and authoritative database state."""
     payload = unsign_session(token or "")
     if payload is None:
         return None
 
-    with read_connection() as conn:
+    with read_connection(db_path) as conn:
         row = conn.execute(
             """
             SELECT id, username, display_name, role, is_active, session_version

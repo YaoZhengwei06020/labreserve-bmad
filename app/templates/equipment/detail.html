@@ -68,6 +68,7 @@
     {% endif %}
     {% if current_user and current_user.role == 'ADMIN' %}
     <a class="btn btn-secondary" href="/equipment/{{ equipment.id }}/edit">编辑设备档案</a>
+    <a class="btn btn-secondary" href="/equipment/{{ equipment.id }}/maintenance">管理维护时段</a>
     {% endif %}
   </div>
 </section>
