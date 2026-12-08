@@ -1,12 +1,14 @@
 """Reservation queries and atomic cancellation for members and administrators."""
 
 import sqlite3
+from pathlib import Path
 from unicodedata import category
 
 from app.clock import now_iso
 from app.db import read_connection, record_audit, write_transaction
 
 MEMBER_CANCELLATION_REASON = "成员自主取消"
+RECENT_AUDIT_LIMIT = 20
 
 
 class CancellationError(Exception):
@@ -33,22 +35,28 @@ def list_my_reservations(user_id: int) -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def list_admin_reservations(
-    *, equipment_id: int | None = None, user_id: int | None = None, status: str | None = None
+def list_admin_slots(
+    *,
+    equipment_id: int | None = None,
+    username: str | None = None,
+    slot_type: str | None = None,
+    status: str | None = None,
+    db_path: Path | str | None = None,
 ) -> list[sqlite3.Row]:
-    conditions = ["slot.slot_type = 'RESERVATION'"]
-    parameters: list[int | str] = []
-    for column, value in (("equipment_id", equipment_id), ("user_id", user_id), ("status", status)):
-        if value is not None:
-            conditions.append(f"slot.{column} = ?")
-            parameters.append(value)
-
-    where_clause = " AND ".join(conditions)
-    with read_connection() as conn:
+    filters = {
+        "slot.equipment_id": equipment_id,
+        "member.username": username,
+        "slot.slot_type": slot_type,
+        "slot.status": status,
+    }
+    active_filters = [(column, value) for column, value in filters.items() if value is not None]
+    conditions = " AND ".join(f"{column} = ?" for column, _ in active_filters)
+    where_clause = f"WHERE {conditions}" if conditions else ""
+    with read_connection(db_path) as conn:
         return conn.execute(
             f"""
             SELECT slot.id, slot.equipment_id, equipment.code AS equipment_code,
-                   equipment.name AS equipment_name, slot.user_id, member.display_name AS member_name,
+                   equipment.name AS equipment_name, slot.slot_type, member.display_name AS member_name,
                    member.username AS member_username, slot.start_time, slot.end_time,
                    slot.purpose, slot.status, slot.cancel_reason, slot.cancelled_at,
                    actor.display_name AS cancelled_by_name
@@ -56,18 +64,35 @@ def list_admin_reservations(
             JOIN equipment ON equipment.id = slot.equipment_id
             JOIN users AS member ON member.id = slot.user_id
             LEFT JOIN users AS actor ON actor.id = slot.cancelled_by
-            WHERE {where_clause}
+            {where_clause}
             ORDER BY slot.start_time DESC, slot.id DESC
             """,
-            parameters,
+            [value for _, value in active_filters],
         ).fetchall()
 
 
-def list_admin_booking_filter_options() -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
-    with read_connection() as conn:
+def list_admin_booking_filter_options(
+    db_path: Path | str | None = None,
+) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+    with read_connection(db_path) as conn:
         equipment = conn.execute("SELECT id, code, name FROM equipment ORDER BY code").fetchall()
-        members = conn.execute("SELECT id, username, display_name FROM users ORDER BY username").fetchall()
+        members = conn.execute("SELECT username, display_name FROM users ORDER BY username").fetchall()
     return equipment, members
+
+
+def list_recent_admin_audit(db_path: Path | str | None = None) -> list[sqlite3.Row]:
+    with read_connection(db_path) as conn:
+        return conn.execute(
+            """
+            SELECT audit.id, audit.created_at, actor.display_name AS actor_name,
+                   audit.action, audit.target_type, audit.target_id, audit.reason
+            FROM audit_logs AS audit
+            JOIN users AS actor ON actor.id = audit.actor_id
+            ORDER BY audit.created_at DESC, audit.id DESC
+            LIMIT ?
+            """,
+            (RECENT_AUDIT_LIMIT,),
+        ).fetchall()
 
 
 def cancel_reservation(booking_id: int, *, user_id: int, session_version: int) -> None:
@@ -79,20 +104,32 @@ def cancel_reservation(booking_id: int, *, user_id: int, session_version: int) -
 
 
 def admin_cancel_reservation(
-    booking_id: int, *, actor_id: int, session_version: int, reason: object
+    booking_id: int,
+    *,
+    actor_id: int,
+    session_version: int,
+    reason: object,
+    db_path: Path | str | None = None,
 ) -> None:
-    """Cancel another user's future reservation with the administrator's reason."""
+    """Cancel any future reservation with the administrator's reason."""
     _cancel_reservation(
-        booking_id, actor_id=actor_id, session_version=session_version, role="ADMIN", reason=reason,
+        booking_id, actor_id=actor_id, session_version=session_version, role="ADMIN",
+        reason=reason, db_path=db_path,
     )
 
 
 def _cancel_reservation(
-    booking_id: int, *, actor_id: int, session_version: int, role: str, reason: object
+    booking_id: int,
+    *,
+    actor_id: int,
+    session_version: int,
+    role: str,
+    reason: object,
+    db_path: Path | str | None = None,
 ) -> None:
     """Authorize and cancel the reservation once, with its audit in the same write."""
 
-    with write_transaction() as conn:
+    with write_transaction(db_path) as conn:
         actor = conn.execute(
             "SELECT role, is_active, session_version FROM users WHERE id = ?", (actor_id,)
         ).fetchone()
@@ -111,15 +148,14 @@ def _cancel_reservation(
         is_owner = booking["user_id"] == actor_id
         if role == "MEMBER" and not is_owner:
             raise CancellationError(403, "只能取消自己的预约。")
-        if role == "ADMIN" and is_owner:
-            raise CancellationError(403, "管理员只能通过此入口取消他人的预约。")
+        if booking["status"] == "CANCELLED":
+            return
+
         clean_reason = reason.strip() if isinstance(reason, str) else ""
         if not clean_reason:
             raise CancellationError(400, "请填写取消原因。")
         if any(category(char) in ("Cc", "Cs") and char not in "\t\n\r" for char in clean_reason):
             raise CancellationError(400, "取消原因包含无效字符。")
-        if booking["status"] == "CANCELLED":
-            return
 
         cancelled_at = now_iso()
         if booking["start_time"] <= cancelled_at:
@@ -136,7 +172,7 @@ def _cancel_reservation(
         record_audit(
             conn,
             actor_id=actor_id,
-            action="CANCEL_RESERVATION",
+            action="ADMIN_CANCEL_RESERVATION" if role == "ADMIN" else "CANCEL_RESERVATION",
             target_type="TIME_SLOT",
             target_id=booking_id,
             reason=clean_reason,

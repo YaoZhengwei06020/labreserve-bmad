@@ -18,13 +18,22 @@
       </select>
     </div>
     <div class="form-group">
-      <label for="user_id">成员</label>
-      <select id="user_id" name="user_id">
+      <label for="username">成员</label>
+      <select id="username" name="username">
         <option value="">全部成员</option>
         {% for member in member_options %}
-        <option value="{{ member.id }}"{% if filters.user_id == member.id %} selected{% endif %}>
+        <option value="{{ member.username }}"{% if filters.username == member.username %} selected{% endif %}>
           {{ member.display_name }}（{{ member.username }}）
         </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="slot_type">类型</label>
+      <select id="slot_type" name="slot_type">
+        <option value="">全部类型</option>
+        {% for slot_type, label in slot_type_labels.items() %}
+        <option value="{{ slot_type }}"{% if filters.slot_type == slot_type %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     </div>
@@ -43,57 +52,59 @@
     </div>
   </form>
 
-  {% if reservations %}
+  {% if slots %}
   <div class="admin-booking-table">
     <table class="table">
       <thead>
         <tr>
           <th scope="col">设备</th>
           <th scope="col">预约成员</th>
-          <th scope="col">预约时段</th>
+          <th scope="col">占用时段</th>
+          <th scope="col">类型</th>
           <th scope="col">状态</th>
           <th scope="col">取消记录</th>
           <th scope="col">操作</th>
         </tr>
       </thead>
       <tbody>
-        {% for reservation in reservations %}
-        <tr id="booking-{{ reservation.id }}">
+        {% for slot in slots %}
+        <tr id="booking-{{ slot.id }}">
           <td>
-            <a href="/equipment/{{ reservation.equipment_id }}">{{ reservation.equipment_name }}</a>
-            <small>{{ reservation.equipment_code }}</small>
+            <a href="/equipment/{{ slot.equipment_id }}">{{ slot.equipment_name }}</a>
+            <small>{{ slot.equipment_code }}</small>
           </td>
-          <td>{{ reservation.member_name }}<small>{{ reservation.member_username }}</small></td>
+          <td>{{ slot.member_name }}<small>{{ slot.member_username }}</small></td>
           <td>
-            <time datetime="{{ reservation.start_time }}">{{ reservation.start_time|replace('T', ' ') }}</time>
+            <time datetime="{{ slot.start_time }}">{{ slot.start_time|replace('T', ' ') }}</time>
             至
-            <time datetime="{{ reservation.end_time }}">{{ reservation.end_time|replace('T', ' ') }}</time>
-            {% if reservation.purpose %}<small>{{ reservation.purpose }}</small>{% endif %}
+            <time datetime="{{ slot.end_time }}">{{ slot.end_time|replace('T', ' ') }}</time>
+            {% if slot.purpose %}<small>{{ slot.purpose }}</small>{% endif %}
           </td>
+          <td>{{ slot_type_labels[slot.slot_type] }}</td>
           <td>
-            <span class="badge {{ 'badge-disabled' if reservation.status == 'CANCELLED' else 'badge-available' }}">
-              {{ status_labels[reservation.status] }}
+            <span class="badge {{ 'badge-disabled' if slot.status == 'CANCELLED' else 'badge-available' }}">
+              {{ status_labels[slot.status] }}
             </span>
           </td>
           <td>
-            {% if reservation.status == 'CANCELLED' %}
-              {{ reservation.cancel_reason or '—' }}
-              {% if reservation.cancelled_by_name %}<small>{{ reservation.cancelled_by_name }}</small>{% endif %}
-              {% if reservation.cancelled_at %}
-              <small><time datetime="{{ reservation.cancelled_at }}">{{ reservation.cancelled_at|replace('T', ' ') }}</time></small>
+            {% if slot.status == 'CANCELLED' %}
+              {{ slot.cancel_reason or '—' }}
+              {% if slot.cancelled_by_name %}<small>{{ slot.cancelled_by_name }}</small>{% endif %}
+              {% if slot.cancelled_at %}
+              <small><time datetime="{{ slot.cancelled_at }}">{{ slot.cancelled_at|replace('T', ' ') }}</time></small>
               {% endif %}
             {% else %}
             —
             {% endif %}
           </td>
           <td>
-            {% if reservation.user_id != current_user.id and reservation.status == 'ACTIVE' and reservation.start_time > current_time %}
-            <details class="booking-cancel-action"{% if editing_booking_id == reservation.id %} open{% endif %}>
+            {% if slot.slot_type == 'RESERVATION' and slot.status == 'ACTIVE' and slot.start_time > current_time %}
+            <details class="booking-cancel-action"{% if editing_booking_id == slot.id %} open{% endif %}>
               <summary>取消预约</summary>
-              <form method="post" class="booking-cancel-form" action="/admin/bookings/{{ reservation.id }}/cancel{{ filter_query }}">
+              <form method="post" class="booking-cancel-form" action="/admin/bookings/{{ slot.id }}/cancel{{ filter_query }}">
                 <div class="form-group">
-                  <label for="reason-{{ reservation.id }}">取消原因</label>
-                  <textarea id="reason-{{ reservation.id }}" name="reason" rows="2" required></textarea>
+                  <label for="reason-{{ slot.id }}">取消原因</label>
+                  <textarea id="reason-{{ slot.id }}" name="reason" rows="2" required></textarea>
                 </div>
                 <button class="btn btn-danger btn-sm" type="submit">确认取消</button>
               </form>
@@ -108,9 +119,40 @@
     </table>
   </div>
   {% elif filters %}
-  <p>没有符合筛选条件的预约。</p>
+  <p>没有符合筛选条件的预约或维护记录。</p>
   {% elif not error %}
-  <p>暂无预约。</p>
+  <p>暂无预约或维护记录。</p>
+  {% endif %}
+</section>
+<section class="card" id="recent-audit">
+  <h2>最近操作审计</h2>
+  {% if audit_logs %}
+  <div class="admin-booking-table">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">时间</th>
+          <th scope="col">操作人</th>
+          <th scope="col">动作</th>
+          <th scope="col">目标</th>
+          <th scope="col">原因</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in audit_logs %}
+        <tr id="audit-{{ log.id }}">
+          <td><time datetime="{{ log.created_at }}">{{ log.created_at|replace('T', ' ') }}</time></td>
+          <td>{{ log.actor_name }}</td>
+          <td>{{ log.action }}</td>
+          <td>{{ '设备' if log.target_type == 'EQUIPMENT' else '时段' }} #{{ log.target_id }}</td>
+          <td>{{ log.reason or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>暂无审计日志。</p>
   {% endif %}
 </section>
 {% endblock %}

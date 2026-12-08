@@ -1,27 +1,32 @@
 """Personal and administrative booking pages and cancellation endpoints."""
 
+from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from app.auth.deps import get_current_user, require_admin, require_user
+from app.auth.service import resolve_session_user
 from app.clock import now_iso
+from app.config import SESSION_COOKIE_NAME
 from app.governance.service import (
     CancellationError,
     admin_cancel_reservation,
     cancel_reservation,
     list_admin_booking_filter_options,
-    list_admin_reservations,
+    list_admin_slots,
     list_my_reservations,
+    list_recent_admin_audit,
 )
 from app.templating import templates
 
 router = APIRouter()
 SQLITE_MAX_ID = 2**63 - 1
 BOOKING_STATUS_LABELS = {"ACTIVE": "有效", "CANCELLED": "已取消"}
+SLOT_TYPE_LABELS = {"RESERVATION": "预约", "MAINTENANCE": "维护"}
 
 
 def _render_my_bookings(
@@ -62,7 +67,7 @@ def _parse_booking_id(value: str) -> int:
 def _login_required(wants_json: bool, *, next_url: str = "/my-bookings") -> Response:
     if wants_json:
         return JSONResponse({"detail": "请先登录后再取消预约。"}, status_code=401)
-    return RedirectResponse(f"/login?next={next_url}", status_code=302)
+    return RedirectResponse(f"/login?next={quote(next_url, safe='/')}", status_code=302)
 
 
 def _is_json_body(request: Request) -> bool:
@@ -107,21 +112,42 @@ def cancel_my_booking(
     return RedirectResponse(f"/my-bookings#booking-{reservation_id}", status_code=303)
 
 
+def _accepts_json(request: Request) -> bool:
+    accept = request.headers.get("accept", "").lower()
+    return "application/json" in accept and "text/html" not in accept
+
+
+def _admin_db_path(request: Request) -> Path | str | None:
+    return getattr(request.app.state, "db_path", None)
+
+
+def _get_admin_booking_session(request: Request) -> dict[str, Any] | None:
+    return resolve_session_user(
+        request.cookies.get(SESSION_COOKIE_NAME), db_path=_admin_db_path(request),
+    )
+
+
 def _parse_admin_filters(request: Request) -> dict[str, int | str]:
     filters: dict[str, int | str] = {}
-    for field, label in (("equipment_id", "设备"), ("user_id", "成员")):
-        raw_id = request.query_params.get(field, "").strip()
-        if raw_id:
-            parsed_id = _parse_sqlite_id(raw_id)
-            if parsed_id is None:
-                raise ValueError(f"{label}筛选条件无效。")
-            filters[field] = parsed_id
+    raw_id = request.query_params.get("equipment_id", "").strip()
+    if raw_id:
+        equipment_id = _parse_sqlite_id(raw_id)
+        if equipment_id is None:
+            raise ValueError("设备筛选条件无效。")
+        filters["equipment_id"] = equipment_id
 
-    status = request.query_params.get("status", "").strip().upper()
-    if status:
-        if status not in BOOKING_STATUS_LABELS:
-            raise ValueError("预约状态筛选条件无效。")
-        filters["status"] = status
+    username = request.query_params.get("username", "").strip()
+    if username:
+        filters["username"] = username
+    for field, labels, error in (
+        ("slot_type", SLOT_TYPE_LABELS, "占用类型筛选条件无效。"),
+        ("status", BOOKING_STATUS_LABELS, "预约状态筛选条件无效。"),
+    ):
+        value = request.query_params.get(field, "").strip().upper()
+        if value:
+            if value not in labels:
+                raise ValueError(error)
+            filters[field] = value
     return filters
 
 
@@ -134,7 +160,8 @@ def _render_admin_bookings(
     status_code: int = 200,
     editing_booking_id: int | None = None,
 ) -> Response:
-    equipment, members = list_admin_booking_filter_options()
+    db_path = _admin_db_path(request)
+    equipment, members = list_admin_booking_filter_options(db_path)
     cancelled = status_code == 200 and request.query_params.get("cancelled") == "1"
     return templates.TemplateResponse(
         request=request,
@@ -142,10 +169,12 @@ def _render_admin_bookings(
         context={
             "current_user": user,
             "current_time": now_iso(),
-            "reservations": list_admin_reservations(**filters) if filters is not None else [],
+            "slots": list_admin_slots(**filters, db_path=db_path) if filters is not None else [],
+            "audit_logs": list_recent_admin_audit(db_path),
             "equipment_options": equipment,
             "member_options": members,
             "status_labels": BOOKING_STATUS_LABELS,
+            "slot_type_labels": SLOT_TYPE_LABELS,
             "filters": filters or {},
             "filter_query": f"?{urlencode(filters)}" if filters else "",
             "editing_booking_id": editing_booking_id,
@@ -160,8 +189,13 @@ def _render_admin_bookings(
 @router.get("/admin/bookings", response_class=HTMLResponse)
 def admin_bookings(
     request: Request,
-    current_user: Annotated[dict[str, Any], Depends(require_admin)],
+    current_user: Annotated[dict[str, Any] | None, Depends(_get_admin_booking_session)],
 ) -> Response:
+    if current_user is None:
+        next_url = f"/admin/bookings?{request.url.query}" if request.url.query else "/admin/bookings"
+        return _login_required(_accepts_json(request), next_url=next_url)
+    require_admin(current_user)
+
     try:
         filters = _parse_admin_filters(request)
     except ValueError as exc:
@@ -184,19 +218,17 @@ async def _read_cancellation_reason(request: Request, *, is_json: bool) -> objec
             reasons = form.getlist("reason")
     except Exception as exc:
         raise CancellationError(400, "取消表单格式无效。") from exc
-    if len(reasons) > 1:
-        raise CancellationError(400, "请仅提交一个取消原因。")
-    return reasons[0] if reasons else None
+    return reasons[0] if len(reasons) == 1 else None
 
 
 @router.post("/admin/bookings/{booking_id}/cancel")
 async def cancel_admin_booking(
     request: Request,
     booking_id: str,
-    current_user: Annotated[dict[str, Any] | None, Depends(get_current_user)],
+    current_user: Annotated[dict[str, Any] | None, Depends(_get_admin_booking_session)],
 ) -> Response:
     is_json = _is_json_body(request)
-    wants_json = is_json or "application/json" in request.headers.get("accept", "").lower()
+    wants_json = is_json or _accepts_json(request)
     if current_user is None:
         return _login_required(wants_json, next_url="/admin/bookings")
     require_admin(current_user)
@@ -220,6 +252,7 @@ async def cancel_admin_booking(
             actor_id=current_user["id"],
             session_version=current_user["session_version"],
             reason=reason,
+            db_path=_admin_db_path(request),
         )
     except CancellationError as exc:
         if exc.status_code == 401:
