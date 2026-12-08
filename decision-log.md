@@ -170,12 +170,13 @@
 
 ## D-016  2026-12-05  修改并发压测拓扑与异步路由事务调度，消除单循环串行与唯一索引假阳性掩蔽
 
-- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **参与者**：刘昊文（复核：罗永煌，已确认 2026-12-07）
 - **触发**：`bmad-build` 第 1 轮（Story：`US-09` `3-3-concurrent-reservation` · `NFR-01`）
 - **智能体的建议**：AI 默认实现直接在 `async def submit_booking` 协程内同步调用 `create_reservation()` 与 `read_connection()`，在 SSR `409` 冲突分支二次调用 `get_equipment_for_booking()` 重开读连接；且默认压测方案建议由 20 个线程共享同一个 `TestClient` 实例与同一账号会话，仅重复提交完全相同的 `[10:00, 12:00)` 参数完成 5 轮测试，理由是代码最少即可跑通 `1` 成功 + `19` 个 `409` 断言。
 - **判断与依据**：**否决 / 修改**。依据 `FR-10`、`BR-05`、`NFR-01`、`ADR-002`、`ADR-003`、`ADR-004`、`RULE-01`、`RULE-03` 与表结构约束（`app/schema.sql`）：① 在 FastAPI `async def` 路由内直接同步执行 SQLite `BEGIN IMMEDIATE` 会阻塞单 ASGI 事件循环并在协程层串行化调用，且 SSR `409` 分支在事务外重查设备会在 20 线程冲突风暴下凭空放大 19 次多余连接竞争；② 多线程共享单个 `TestClient` 会共用同一个 `CookieJar` 与客户端状态，无法真实模拟 20 名独立登录成员同时发包；③ `time_slots` 表建有 `uq_time_slots_active_exact UNIQUE(equipment_id, start_time, end_time) WHERE status = 'ACTIVE'` 部分唯一索引，若压测仅发送完全相同的 `(start_time, end_time)`，即使区间重叠锁逻辑在部分重叠场景失效也会被唯一索引兜底掩盖（假阳性）。因此修改为：在 `app/booking/router.py` 通过 `run_in_threadpool` 将同步 SQLite 读写卸载至工作线程池，在 `BookingError`/`SlotConflictError` 携带事务内 `equipment` 与冲突区间快照消除 `409` 二次读库；在 `tests/test_nfr_concurrency.py` 使用真实磁盘 WAL 文件、20 个独立账号与 20 个独立 `TestClient` + `Barrier(20)`，同时覆盖连续 5 轮完全相同时段抢占、连续 5 轮含公共核心 `[11:00, 11:30)` 的 10 种异构区间两两重叠抢占、维护窗口并发拦截与取消释放重抢、以及单 ASGI 事件循环 20 协程并发验证。
 - **结果**：基于分支 `feat/us09-concurrent-reservation`（状态流转提交 `8930145`）完善 `app/booking/service.py`、`app/booking/router.py` 与 `app/templates/booking/create.html`（含锁内 `session_version` TOCTOU 复核、时区溢出防护、超 `INT64` 设备 ID `404`、UTF-16 代理字符拦截及最晚时段预填结束时间窗口裁剪）；扩充 `tests/test_booking.py`（共 52 项用例）；新增 `tests/test_nfr_concurrency.py`（6 项并发与事件循环卸载验证套件）并归档实测证据 `docs/evidence/test-reports/lhw-us09-nfr01.json`、`lhw-us09-nfr01-report.md`、`lhw-us09-nfr01.xml` 及全仓报告 `lhw-us09.xml`。
 - **事后验证**：与 `origin/main`（`3a77e8b`，已合入 `US-01`、`US-02`、`US-04`、`US-05`、`US-06` 及 PR #13）集成并完成 PR #10 首轮交叉评审修订后，全仓 `pytest`（`119 passed, 1 skipped`）与连续多轮 20 并发压测 100% 通过（每轮严格 `1` 次 `HTTP 200`、`19` 次 `HTTP 409`、`0` 次 `500` 或 `database is locked`，外部持有 `BEGIN IMMEDIATE` 写锁期间单事件循环 `/health` 探活即时返回 `200`），同时闭环验证了架构决策 `D-006` 与 `D-007`。
+- **罗永煌复核意见（2026-12-07，Codex 辅助）** 确认 `FR-10` / `NFR-01` 对应的线程池卸载、重叠判定与同事务审计。对 `31b1dba` 本地复验 10 项通过，其中包含 6 项并发用例。SQLite 写锁仍被占用时同一事件循环的探活能响应。将写入临时改作同步执行时，新增断言按预期失败。Python 3.12 / 3.13 的 CI 通过，PR #10 已合入 `6bb0ec6`。 [PR #10](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/10) · [CI](https://github.com/YaoZhengwei06020/labreserve-bmad/actions/runs/47739918537)
 
 ## D-017  2026-12-07  修改 Sprint 1 收口判定，要求测试绿灯与评审/合并事件链同时成立
 
@@ -207,12 +208,13 @@
 
 ## D-020  2026-12-07  否决函数前缀按日过滤与全列透出，采用单日左闭右开区间扫描与分级最小隐私投影
 
-- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **参与者**：刘昊文（复核：罗永煌，已确认 2026-12-08）
 - **触发**：`bmad-build` 第 1 轮（Story：`US-07` `3-1-equipment-schedule` · `FR-07` · `NFR-02`）
 - **智能体的建议**：AI 默认按常规日期列表写法以 `WHERE equipment_id = ? AND status = 'ACTIVE' AND substr(start_time, 1, 10) = ?`（或 `start_time LIKE 'YYYY-MM-DD%'`）检索某日排期，并以 `SELECT ts.*, u.*` 关联用户表将预约人账号字段与全部 `purpose` 直接渲染到日程模板及 JSON 响应中，同时用起止日期前缀是否等于所选日期判断“跨日”标签，理由是 SQL 简短且与常见按日筛选直觉一致。
 - **判断与依据**：**否决 / 修改**。依据 `FR-07`、`BR-03`、`BR-05`、`NFR-02`、`ADR-002`、`ADR-003`、`RULE-02`、`RULE-03`、`RULE-05` 与表结构索引约束（`app/schema.sql`）：① 对 `start_time` 套用 `substr(start_time, 1, 10) = ?` 列函数会破坏复合索引 `idx_time_slots_equip_active_range(equipment_id, status, start_time, end_time)` 在第 3 列 `start_time` 上的 B-Tree 范围定位，退化为扫描该设备全部历史/未来 `ACTIVE` 记录，且会彻底漏检前一日跨零点延续至当日（如 `[前日 22:00, 当日 02:30)`）或跨多日的 `MAINTENANCE` 维护窗口，导致成员误判该时段空闲并在提交预约时撞上 `HTTP 409`；② 用 `end_time[:10] != selected_date` 判定跨日会将完全落在当日半开窗口内的合法晚间时段 `[22:00, 次日 00:00)` 误标为“跨日”，违背 `BR-03` 左闭右开语义；③ `SELECT ts.*, u.*` 全列关联会在服务层和 JSON/HTML 通道暴露 `username`、`password_hash`、`session_version`、`user_id` 及其他成员的课题实验备注，违反 `FR-07`（“对普通成员仅展示预约人显示名，不暴露无关隐私字段”）与 `RULE-05`。因此修改为：按单日左闭右开窗口 `[YYYY-MM-DDT00:00:00+08:00, 次日T00:00:00+08:00)` 套用 `RULE-03`（`status = 'ACTIVE' AND start_time < ? AND end_time > ?`）在同一 WAL 只读事务快照内命中复合索引范围扫描；按 `start_iso < window_start_iso or end_iso > window_end_iso` 严格判定跨日；SQL 层仅关联白名单列 `u.display_name`（物理不读取 `username`/`password_hash`/`session_version`），并对普通 `MEMBER` 隐藏他人 `RESERVATION` 备注（仅展示公开 `MAINTENANCE` 说明与本人预约备注）。
 - **结果**：基于分支 `feat/us07-equipment-schedule`（基线 `61b8a3f`，红线 2 状态提交 `69ed980`）在 `app/booking/service.py`、`app/booking/router.py`、`app/booking/__init__.py` 与 `app/templates/booking/schedule.html` 完成 `GET /equipment/{id}/schedule` 实现（含 HTML/JSON `Cache-Control: no-store` 防缓存保护与主按钮可约日期 `?date=` 预填衔接）；扩充 `tests/test_booking.py` 至 78 项（含 `EXPLAIN QUERY PLAN` 索引命中、跨零点/跨多日维护、单日晚间至零点边界、双向隐私脱敏及缓存头断言），并归档 `docs/evidence/test-reports/lhw-us07-nfr02.json`、`lhw-us07-nfr02-report.md` 与 `lhw-us07.xml`。
 - **事后验证**：自动解锁并通过 `tests/test_nfr_performance.py::test_nfr02_real_pages`，在 50 用户 / 30 设备 / 1000 条有效预约数据集下连续预热 5 次 + 采样 50 次，设备目录页 `P95 = 6.701 ms`、单设备日程页 `P95 = 7.041 ms`（均远优于 `NFR-02` 的 `300 ms` 上限；合入 `main` `bc95059` 后全仓 `pytest` 164 项 `0 skipped, 0 failed`），同时闭环验证了架构决策 `D-005` 与 `D-006`。
+- **罗永煌交叉复核与主分支验收（2026-12-08）** 确认日程按半开区间查询并分级展示备注。复验所选日期预填、HTML/JSON 缓存保护、日期边界和权限投影，专项 26 项通过。针对 `9ba4e1d` 的正式评审通过，PR #17 以 Merge Commit 合入 [ca543ba](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/ca543bae4e8466911745e2628324ace910d7b65c)。合入后性能测试 11 项通过，目录页 P95 25.8161 ms，日程页 P95 26.0272 ms，均满足 300 ms 上限。 [正式评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/17#pullrequestreview-6243161807) · [主分支验收报告](docs/evidence/test-reports/ly-nfr02-main-report.md)
 
 ## D-022  2026-12-08  修改维护数据库选择，使预约和维护共享同一占用库
 
