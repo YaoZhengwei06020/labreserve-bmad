@@ -1609,8 +1609,8 @@ def test_us07_ac3_default_controllable_beijing_clock_quick_7days_and_disabled_eq
     assert default_page.status_code == 200
     assert "2026-12-09 有效占用日程" in default_page.text
     assert "09:30" in default_page.text and "11:00" in default_page.text
-    # Jump-to-booking link & detail link for AVAILABLE equipment
-    assert f'href="/equipment/{equip_a}/book"' in default_page.text
+    # Jump-to-booking main link carries selected bookable date & detail link for AVAILABLE equipment
+    assert f'href="/equipment/{equip_a}/book?date=2026-12-09"' in default_page.text
     assert f'href="/equipment/{equip_a}"' in default_page.text
     # 7-day quick date switcher starting from controllable Beijing today (2026-12-09 .. 2026-12-15)
     for offset in range(7):
@@ -1625,7 +1625,7 @@ def test_us07_ac3_default_controllable_beijing_clock_quick_7days_and_disabled_eq
     assert disabled_page.status_code == 200
     assert "已停用 (DISABLED)" in disabled_page.text
     assert "14:00" in disabled_page.text and "15:00" in disabled_page.text
-    assert f'href="/equipment/{equip_disabled}/book"' not in disabled_page.text
+    assert f'/equipment/{equip_disabled}/book' not in disabled_page.text
 
 
 @pytest.mark.parametrize(
@@ -1790,6 +1790,10 @@ def test_us07_privacy_projection_hides_username_hash_and_private_purpose_from_me
             headers={"Accept": "application/json"},
         )
     assert owner_html_resp.status_code == 200
+    assert owner_html_resp.headers.get("cache-control") == "no-store"
+    assert owner_json_resp.headers.get("cache-control") == "no-store"
+    assert member_html_resp.headers.get("cache-control") == "no-store"
+    assert member_json_resp.headers.get("cache-control") == "no-store"
     assert "保密课题_单细胞测序样本编号X99" in owner_html_resp.text
     assert owner_json_resp.json()["slots"][0]["note"] == "保密课题_单细胞测序样本编号X99"
     for owner_forbidden in ("member_lyh", "admin_lab", "scrypt$", "password_hash", "session_version", "user_id"):
@@ -1942,3 +1946,72 @@ def test_us07_end_to_end_detail_to_schedule_to_book_evening_midnight_and_date_ex
         # Invalid viewer_role in service fails closed
         with pytest.raises(BookingValidationError):
             get_equipment_schedule(equip_a, "2026-12-08", viewer_role="GUEST", db_path=db_path)
+
+
+def test_us07_pr17_review_main_booking_button_carries_date_empty_hint_and_no_store_headers(
+    client: TestClient,
+    db_path: Path,
+    seeded_lab: dict[str, Any],
+) -> None:
+    """PR #17 review regressions:
+    1. On a bookable selected date (e.g. 2026-12-10 when today is 2026-12-07), the main '申请预约' button
+       itself carries ?date=2026-12-10, and following that exact href prefills 2026-12-10 on the booking form.
+    2. When the selected date is outside the bookable window (past date or > +7 days), the empty-schedule
+       hint accurately states the date is outside the bookable window instead of prompting to book that day,
+       and the main button falls back to /equipment/{id}/book without the unbookable date.
+    3. Both HTML and JSON schedule responses (including personalized owner notes and 400/404 responses)
+       set Cache-Control: no-store.
+    """
+    import re
+
+    equip_a = seeded_lab["equip_a"]
+    _login_cookie(client, db_path, seeded_lab["member_id"])
+    dec07_now = datetime(2026, 12, 7, 9, 0, 0, tzinfo=SHANGHAI_TZ)
+
+    with frozen_clock(dec07_now):
+        # 1. Bookable future date 2026-12-10 -> extract primary '申请预约' button href and follow it
+        sched_dec10 = client.get(f"/equipment/{equip_a}/schedule?date=2026-12-10")
+        assert sched_dec10.status_code == 200
+        assert sched_dec10.headers.get("cache-control") == "no-store"
+        assert "您可以点击上方“申请预约”锁定该日实验机时" in sched_dec10.text
+
+        btn_match = re.search(r'<a[^>]+href="([^"]+)"[^>]*>申请预约</a>', sched_dec10.text)
+        assert btn_match is not None
+        main_btn_href = btn_match.group(1)
+        assert main_btn_href == f"/equipment/{equip_a}/book?date=2026-12-10"
+
+        form_page = client.get(main_btn_href)
+        assert form_page.status_code == 200
+        assert 'value="2026-12-10T09:00"' in form_page.text
+        assert 'value="2026-12-10T10:00"' in form_page.text
+
+        # 2. Out-of-window empty dates (past 2026-12-06 and beyond +7 days 2026-12-15)
+        for unbookable_date in ("2026-12-06", "2026-12-15"):
+            out_page = client.get(f"/equipment/{equip_a}/schedule?date={unbookable_date}")
+            assert out_page.status_code == 200
+            assert out_page.headers.get("cache-control") == "no-store"
+            assert "不在可预约时间窗口内" in out_page.text
+            assert "锁定该日实验机时" not in out_page.text
+            out_btn = re.search(r'<a[^>]+href="([^"]+)"[^>]*>申请预约</a>', out_page.text)
+            assert out_btn is not None
+            assert out_btn.group(1) == f"/equipment/{equip_a}/book"
+
+        # 3. JSON response and error responses also set Cache-Control: no-store
+        sched_json = client.get(
+            f"/equipment/{equip_a}/schedule?date=2026-12-10",
+            headers={"Accept": "application/json"},
+        )
+        bad_json = client.get(
+            f"/equipment/{equip_a}/schedule?date=invalid",
+            headers={"Accept": "application/json"},
+        )
+        missing_json = client.get(
+            "/equipment/999999/schedule",
+            headers={"Accept": "application/json"},
+        )
+        assert sched_json.status_code == 200
+        assert sched_json.headers.get("cache-control") == "no-store"
+        assert bad_json.status_code == 400
+        assert bad_json.headers.get("cache-control") == "no-store"
+        assert missing_json.status_code == 404
+        assert missing_json.headers.get("cache-control") == "no-store"

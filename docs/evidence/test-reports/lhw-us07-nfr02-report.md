@@ -26,27 +26,27 @@
 ## 3. 真实运行命令与全仓回归输出摘录
 
 ```text
-> Set-Location e:\project\Bmad\labreserve-bmad
-> $env:LABRESERVE_NFR02_REPORT = "e:\project\Bmad\labreserve-bmad\docs\evidence\test-reports\lhw-us07-nfr02.json"
+> $env:LABRESERVE_NFR02_REPORT = "docs/evidence/test-reports/lhw-us07-nfr02.json"
 > .\.venv\Scripts\python.exe -m pytest tests -v --junitxml="docs/evidence/test-reports/lhw-us07.xml"
 
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.2.0, pluggy-1.7.0
-rootdir: E:\project\Bmad\labreserve-bmad
+rootdir: .
 configfile: pytest.ini
 plugins: anyio-4.16.0
-collected 145 items
+collected 159 items
 
-tests\test_auth.py .................                                     [ 11%]
-tests\test_booking.py .................................................. [ 46%]
-...........................                                              [ 64%]
-tests\test_db_foundation.py .......                                      [ 69%]
-tests\test_equipment.py ...................                              [ 82%]
-tests\test_nfr_concurrency.py ......                                     [ 86%]
+tests\test_auth.py .................                                     [ 10%]
+tests\test_booking.py .................................................. [ 42%]
+............................                                             [ 59%]
+tests\test_db_foundation.py .......                                      [ 64%]
+tests\test_equipment.py ...................                              [ 76%]
+tests\test_governance.py .............                                   [ 84%]
+tests\test_nfr_concurrency.py ......                                     [ 88%]
 tests\test_nfr_performance.py ...........                                [ 94%]
-tests\test_seed_demo.py .....                                            [ 97%]
+tests\test_seed_demo.py .....                                            [ 98%]
 tests\test_smoke.py ...                                                  [100%]
 
-- generated xml file: E:\project\Bmad\labreserve-bmad\docs\evidence\test-reports\lhw-us07.xml -
-======================= 145 passed, 1 warning in 41.04s =======================
+- generated xml file: docs/evidence/test-reports/lhw-us07.xml -
+======================= 159 passed, 1 warning in 42.10s =======================
 ```

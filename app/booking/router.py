@@ -45,6 +45,7 @@ from app.security import is_safe_next_url, unsign_session
 from app.templating import templates
 
 router = APIRouter(tags=["booking"])
+SCHEDULE_NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 
 
 def resolve_session_identity(decoded: object) -> tuple[int, int | None] | None:
@@ -399,9 +400,11 @@ def _render_schedule_page(
             "total_active_count": total_active_count,
             "reservation_count": reservation_count,
             "maintenance_count": maintenance_count,
+            "max_advance_days": MAX_ADVANCE_DAYS,
             "error": error,
         },
         status_code=status_code,
+        headers=SCHEDULE_NO_STORE_HEADERS,
     )
 
 
@@ -435,7 +438,7 @@ async def equipment_schedule_page(request: Request, equipment_id: str) -> Respon
         )
     except EquipmentNotFoundError as exc:
         if _wants_json(request):
-            return JSONResponse({"detail": exc.message}, status_code=404)
+            return JSONResponse({"detail": exc.message}, status_code=404, headers=SCHEDULE_NO_STORE_HEADERS)
         return _render_schedule_page(
             request,
             current_user=current_user,
@@ -445,7 +448,7 @@ async def equipment_schedule_page(request: Request, equipment_id: str) -> Respon
         )
     except BookingValidationError as exc:
         if _wants_json(request):
-            return JSONResponse({"detail": exc.message}, status_code=400)
+            return JSONResponse({"detail": exc.message}, status_code=400, headers=SCHEDULE_NO_STORE_HEADERS)
         quick_dates = build_schedule_quick_dates(selected_date=None, current_time=request_now)
         today_iso = quick_dates[0]["date"] if quick_dates else ""
         return _render_schedule_page(
@@ -503,6 +506,7 @@ async def equipment_schedule_page(request: Request, equipment_id: str) -> Respon
                 ],
             },
             status_code=200,
+            headers=SCHEDULE_NO_STORE_HEADERS,
         )
 
     return _render_schedule_page(
@@ -686,6 +690,7 @@ async def submit_booking(request: Request, equipment_id: str) -> Response:
                 "message": success_msg,
             },
             status_code=200,
+            headers=SCHEDULE_NO_STORE_HEADERS,
         )
 
     default_start, default_end = default_booking_slot_inputs()
