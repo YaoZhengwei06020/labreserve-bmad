@@ -6,6 +6,7 @@
 - **模型版本**：GPT-5
 - **BMAD 版本**：6.12.1
 - **分支**：`feat/us03-current-user`
+- **PR**：`#18`（姚政伟 Approve，merge commit `5fb434a`）
 
 ## 实现范围
 
@@ -30,6 +31,7 @@
 - 唯一跳过项为等待 US-07 日程路由的 NFR-02 性能测试。
 - 单 Story 报告：`docs/evidence/test-reports/zy-us03.xml`。
 - 全量报告：`docs/evidence/test-reports/zy-us03-full.xml`。
+- `D-019` 已由姚政伟正式确认。
 
 ## 局限
 
