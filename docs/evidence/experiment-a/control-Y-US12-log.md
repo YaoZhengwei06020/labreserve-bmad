@@ -39,4 +39,9 @@
 
 - Windows，Python 3.13，治理与认证定向运行 44 项通过。
 - WSL2，Python 3.12，合入 US-07 日程代码后的全量回归 173 项通过、零跳过。报告一条既有 Starlette TestClient 弃用提示。
-- 首轮评分仍以 891faf6 为准。刘昊文于 2026-12-09 00:16:45（北京时间）完成复验，四项验收通过，全量 173 项通过、零跳过，确认 D-021 与 D-023。最终合并记录待归档。[正式复验](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6244589497)
+- 首轮评分仍以 891faf6 为准。刘昊文于 2026-12-09 00:16:45（北京时间）完成复验，四项验收通过，全量 173 项通过、零跳过，确认 D-021 与 D-023。复验后合并记录见下节。 [正式复验](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6244589497)
+
+## 合并与集成验收
+
+- 2026-12-09 00:27:41（北京时间），[PR #22](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22) 在 US-11 合入后按 Merge Commit 合入 [49fd078](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/49fd078fbc57bdd6e6a32b4cff39751139cdc8fd)。合并时保留两组路由、事务逻辑和回归用例。
+- 集成主分支全量测试 203 项通过、零跳过；另验证维护占用发布、跨类型预约冲突、维护取消释放、再次预约、管理取消及两类审计同页展示。首轮分数仍依据原始独立评审。 [正式复验](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6244589497) · [主分支 CI](https://github.com/YaoZhengwei06020/labreserve-bmad/actions/runs/48106214492) · [实验度量](metrics-summary.md)

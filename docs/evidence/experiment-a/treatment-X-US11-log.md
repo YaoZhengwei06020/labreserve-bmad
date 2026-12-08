@@ -8,7 +8,7 @@
 - 1 个主实施会话、1 轮输入，另有 3 个上下文、事务与测试分析子会话和 1 个盲审子会话。未收到模型回复的启动故障单独记录。
 - 会话标识 01a255e8-819e-72e1-bae1-289ba6cf46f1，原始事件归档编号 X-214710-366104。
 - 首次启动遇到 Windows 工作树路径无法由 Linux Git 沙箱解析。有效会话改用 WSL2 本地独立 Git 工作区，代码基线与模型配置保持一致。这一目录差异可能影响耗时。
-- 人工首轮评审结果已经归档。达到 done 的时间、最终会话数和返工故事数待合并后核定。
+- 人工首轮评审、功能合并和可核验会话数已归档。达到 done 后的返工随实际后续记录更新。
 
 ## 实际输入与过程
 
@@ -46,7 +46,7 @@ Y 首轮统计以 891faf6 为准。后续修订与最终合并分开记录。 [Y
 
 ## 交叉复核关注点
 
-独立盲审已完成，发现与处理记录见实施规格。首版评审代码已归档 [6d1cb06](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/6d1cb06defc6c4ccfe4343500626be44b8150009)，冲刺状态为 `review`，刘昊文于 2026-12-08 23:48:53 完成独立首轮评审。 [正式评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/23#pullrequestreview-6244096094)
+独立盲审已完成，发现与处理记录见实施规格。首版评审代码已归档 [6d1cb06](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/6d1cb06defc6c4ccfe4343500626be44b8150009)，冲刺状态随功能合并收口，刘昊文于 2026-12-08 23:48:53 完成独立首轮评审。 [正式评审](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/23#pullrequestreview-6244096094)
 
 - **AC1、AC2** 从设备详情提交维护，复核维护和预约两种冲突方向；用部分重叠的并发请求确认唯一索引之外的区间互斥，检查冲突前后预约和审计快照一致。相邻区间应允许提交。
 - **AC3** 核对取消原因、操作人和时间，复验恰好开始、空白原因、并发重复取消及取消后再次预约。确认既有已取消预约的数据保持原样。
@@ -57,3 +57,8 @@ Y 首轮统计以 891faf6 为准。后续修订与最终合并分开记录。 [Y
 [实施规格与盲审记录](../../../_bmad-output/implementation-artifacts/spec-4-2-maintenance-slots.md) · [故事验收](../../../_bmad-output/implementation-artifacts/stories/4-2-maintenance-slots.md) · [回归用例](../../../tests/test_governance.py)
 
 [原始交互摘录](../bmad-sessions/LuoYonghuang-US11/summary.md)
+
+## 合并与集成验收
+
+- 2026-12-09 00:23:47（北京时间），[PR #23](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/23) 通过 Merge Commit 合入 [d2fe56a](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/d2fe56a28f5ce738368b499037edc18f01c8df2e)。已归档 [刘昊文的 Approve 与 D-022 确认](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/23#pullrequestreview-6244096094)。
+- 集成主分支 [49fd078](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/49fd078fbc57bdd6e6a32b4cff39751139cdc8fd) 的全量测试 203 项通过、零跳过。补充联调验证维护时段可在管理员预约管理页筛选，维护占用可拦截重叠预约，取消维护后可重新预约，两类取消分别写入审计动作。 [主分支 CI](https://github.com/YaoZhengwei06020/labreserve-bmad/actions/runs/48106214492) · [实验度量](metrics-summary.md)
