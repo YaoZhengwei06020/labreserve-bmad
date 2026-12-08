@@ -2,7 +2,7 @@
 
 《软件工程管理》（2026 秋）课程项目，采用 **BMAD-Method v6.12.1** 完整工程方法，面向高校单个实验室的共享仪器预约场景（实验室成员与设备管理员）。
 
-> **当前仓库阶段**：Sprint 1 已完成；Sprint 2 进行中，US-03 个人中心与 NFR-03 当前路由安全矩阵已完成并进入 `review`，US-06 已提前完成，其余 Story 并行推进。当前正式决策 19 条（`D-001`–`D-019`）。
+> **当前仓库阶段**：Sprint 1 已完成；Sprint 2 进行中，US-03 个人中心已评审合入，NFR-03 当前路由安全矩阵已完成并等待 US-07/Epic 4 路由合入后最终收口，US-06 已提前完成。当前正式决策 19 条（`D-001`–`D-019`）。
 
 ---
 
@@ -55,7 +55,7 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | --- | --- | --- |
 | 团队协作与 9 天计划 | [PROJECT_PLAN.md](PROJECT_PLAN.md) | 已定稿 |
 | Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 5 份规划产物全部定稿 |
-| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已跟踪（7 项 `done`、2 项 `review`、3 项 `backlog`） |
+| 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | `sprint-status.yaml`、`readiness-report.md` 与 12 张卡已跟踪（8 项 `done`、1 项 `review`、3 项 `backlog`） |
 | 人机决策日志（总计 ≥15 条、每人 ≥4 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 总计 19 / 15（否决/修改 19 / 5；个人分布：姚政伟 10、郑焰 5、刘昊文 3、罗永煌 1，仍需补齐） |
 | 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
 | BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
