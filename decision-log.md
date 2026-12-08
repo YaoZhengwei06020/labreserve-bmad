@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录总计 **19 / 15** 条（其中**否决或实质修改 AI 建议** **19 / 5** 条）；个人分摊仍需补齐（当前主决策分布：姚政伟 10、郑焰 5、刘昊文 3、罗永煌 1，严禁为凑数编造记录）。
+> **当前进度**：正式记录总计 **20 / 15** 条（其中**否决或实质修改 AI 建议** **20 / 5** 条）；个人分摊仍需补齐（当前主决策分布：姚政伟 10、郑焰 5、刘昊文 4、罗永煌 1，严禁为凑数编造记录）。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -204,6 +204,15 @@
 - **判断与依据**：**修改**。依据 `RULE-02`、`RULE-10` 与测试可重复性要求：业务时间窗口和 `seed_demo` 的校验本身正确，不能为使测试通过而放宽规则。改为使用项目统一的 `frozen_clock(2026-12-08 08:00 +08:00)` 固定测试基时，既保留真实生产校验，又消除测试随实际运行日期漂移的不稳定假失败。
 - **结果**：修改 `tests/test_equipment.py` 的 seed 数据兼容测试；US-03 与 NFR-03 同时新增个人中心、账户 API、全站受保护路由、MEMBER 越权及取消他人预约测试。
 - **事后验证**：`tests/test_auth.py` 22 项通过；全量 `pytest` 139 项中 138 passed、1 skipped、0 failed，唯一跳过项仍为等待 US-07 日程路由的 NFR-02 性能测试。
+
+## D-020  2026-12-07  否决函数前缀按日过滤与全列透出，采用单日左闭右开区间扫描与分级最小隐私投影
+
+- **参与者**：刘昊文（复核：罗永煌，待确认）
+- **触发**：`bmad-build` 第 1 轮（Story：`US-07` `3-1-equipment-schedule` · `FR-07` · `NFR-02`）
+- **智能体的建议**：AI 默认按常规日期列表写法以 `WHERE equipment_id = ? AND status = 'ACTIVE' AND substr(start_time, 1, 10) = ?`（或 `start_time LIKE 'YYYY-MM-DD%'`）检索某日排期，并以 `SELECT ts.*, u.*` 关联用户表将预约人账号字段与全部 `purpose` 直接渲染到日程模板及 JSON 响应中，同时用起止日期前缀是否等于所选日期判断“跨日”标签，理由是 SQL 简短且与常见按日筛选直觉一致。
+- **判断与依据**：**否决 / 修改**。依据 `FR-07`、`BR-03`、`BR-05`、`NFR-02`、`ADR-002`、`ADR-003`、`RULE-02`、`RULE-03`、`RULE-05` 与表结构索引约束（`app/schema.sql`）：① 对 `start_time` 套用 `substr(start_time, 1, 10) = ?` 列函数会破坏复合索引 `idx_time_slots_equip_active_range(equipment_id, status, start_time, end_time)` 在第 3 列 `start_time` 上的 B-Tree 范围定位，退化为扫描该设备全部历史/未来 `ACTIVE` 记录，且会彻底漏检前一日跨零点延续至当日（如 `[前日 22:00, 当日 02:30)`）或跨多日的 `MAINTENANCE` 维护窗口，导致成员误判该时段空闲并在提交预约时撞上 `HTTP 409`；② 用 `end_time[:10] != selected_date` 判定跨日会将完全落在当日半开窗口内的合法晚间时段 `[22:00, 次日 00:00)` 误标为“跨日”，违背 `BR-03` 左闭右开语义；③ `SELECT ts.*, u.*` 全列关联会在服务层和 JSON/HTML 通道暴露 `username`、`password_hash`、`session_version`、`user_id` 及其他成员的课题实验备注，违反 `FR-07`（“对普通成员仅展示预约人显示名，不暴露无关隐私字段”）与 `RULE-05`。因此修改为：按单日左闭右开窗口 `[YYYY-MM-DDT00:00:00+08:00, 次日T00:00:00+08:00)` 套用 `RULE-03`（`status = 'ACTIVE' AND start_time < ? AND end_time > ?`）在同一 WAL 只读事务快照内命中复合索引范围扫描；按 `start_iso < window_start_iso or end_iso > window_end_iso` 严格判定跨日；SQL 层仅关联白名单列 `u.display_name`（物理不读取 `username`/`password_hash`/`session_version`），并对普通 `MEMBER` 隐藏他人 `RESERVATION` 备注（仅展示公开 `MAINTENANCE` 说明与本人预约备注）。
+- **结果**：基于分支 `feat/us07-equipment-schedule`（基线 `61b8a3f`，红线 2 状态提交 `69ed980`）在 `app/booking/service.py`、`app/booking/router.py`、`app/booking/__init__.py` 与 `app/templates/booking/schedule.html` 完成 `GET /equipment/{id}/schedule` 实现（含 HTML/JSON `Cache-Control: no-store` 防缓存保护与主按钮可约日期 `?date=` 预填衔接）；扩充 `tests/test_booking.py` 至 78 项（含 `EXPLAIN QUERY PLAN` 索引命中、跨零点/跨多日维护、单日晚间至零点边界、双向隐私脱敏及缓存头断言），并归档 `docs/evidence/test-reports/lhw-us07-nfr02.json`、`lhw-us07-nfr02-report.md` 与 `lhw-us07.xml`。
+- **事后验证**：自动解锁并通过 `tests/test_nfr_performance.py::test_nfr02_real_pages`，在 50 用户 / 30 设备 / 1000 条有效预约数据集下连续预热 5 次 + 采样 50 次，设备目录页 `P95 = 6.701 ms`、单设备日程页 `P95 = 7.041 ms`（均远优于 `NFR-02` 的 `300 ms` 上限；合入 `main` `bc95059` 后全仓 `pytest` 164 项 `0 skipped, 0 failed`），同时闭环验证了架构决策 `D-005` 与 `D-006`。
 
 ## D-022  2026-12-08  修改维护数据库选择，使预约和维护共享同一占用库
 
