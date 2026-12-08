@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- | --- |
 | FR-01 | 用户登录与退出 | ADR-005 | US-01 | [tests/test_auth.py](../tests/test_auth.py)（12 项通过，[测试报告](evidence/test-reports/zy-us01.xml)） | done |
 | FR-02 | 角色权限控制（MEMBER / ADMIN） | ADR-005 | US-02 | [tests/test_auth.py](../tests/test_auth.py)（17 项通过，[测试报告](evidence/test-reports/zy-us02.xml)） | done |
-| FR-03 | 当前用户个人中心与账户状态 | ADR-005 | US-03 | `tests/test_auth.py`（待实现） | pending |
+| FR-03 | 当前用户个人中心与账户状态 | ADR-005 | US-03 | [tests/test_auth.py](../tests/test_auth.py)（本人隔离、有效预约计数、未登录拦截，[测试报告](evidence/test-reports/zy-us03.xml)） | review |
 | FR-04 | 查看设备列表、筛选与详情 | ADR-001, ADR-002 | US-04 | [tests/test_equipment.py](../tests/test_equipment.py)（列表/筛选/空态/详情/404 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | done |
 | FR-05 | 管理员新增与编辑设备 | ADR-002, ADR-005 | US-05 | [tests/test_equipment.py](../tests/test_equipment.py)（唯一编码/同事务审计/防状态绕过/403 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | done |
 | FR-06 | 管理员启用与停用设备 | ADR-002, ADR-003, ADR-006 | US-06 | [tests/test_equipment.py](../tests/test_equipment.py)（启停事务/保留未来占用/停用拒约 409/复启用不复活已取消/幂等与回滚/403 覆盖，[测试报告](evidence/test-reports/yzw-us06.xml)） | done |
@@ -26,4 +26,4 @@
 | --- | --- | --- | --- | --- | --- |
 | NFR-01 | 20 线程并发抢同一时段：仅 1 成功、19 返回 409、0 锁死 500 | ADR-002, ADR-003, ADR-004 | [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py) | [实测报告](evidence/test-reports/lhw-us09-nfr01-report.md) · [JSON 指标](evidence/test-reports/lhw-us09-nfr01.json) · [XML](evidence/test-reports/lhw-us09.xml) | done |
 | NFR-02 | 50 用户 / 30 设备 / 1000 预约下，目录与日程 P95 ≤ 300ms | ADR-001, ADR-002 | [测量框架测试](../tests/test_nfr_performance.py)，[SQLite 数据与真实页面测量入口](seed-demo-plan.md)已接入，待正式路由 | `docs/evidence/test-reports/` | pending |
-| NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | `tests/test_auth.py` | 认证部分已由 US-01/US-02 覆盖；待 Epic 2/3/4 路由接入后执行全站回归 | review |
+| NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | [tests/test_auth.py](../tests/test_auth.py)（当前已注册页面/API、设备管理、预约与治理取消矩阵） | 22 项认证测试通过；[单 Story 报告](evidence/test-reports/zy-us03.xml) · [全量回归](evidence/test-reports/zy-us03-full.xml)；US-07 日程路由合入后完成最终全站核对 | review |

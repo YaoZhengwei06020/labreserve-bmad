@@ -18,7 +18,9 @@ def get_current_user(request: Request) -> dict[str, Any] | None:
 
 def _wants_json(request: Request) -> bool:
     accept = request.headers.get("accept", "").lower()
-    return request.url.path.startswith("/api/") or "application/json" in accept
+    return request.url.path.startswith("/api/") or (
+        "application/json" in accept and "text/html" not in accept
+    )
 
 
 def _login_required(request: Request) -> HTTPException:

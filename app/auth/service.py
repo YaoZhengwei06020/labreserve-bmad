@@ -97,3 +97,19 @@ def invalidate_session(user_id: int, token_session_version: int) -> bool:
 def resolve_session_payload(token: str | None) -> SessionPayload | None:
     """Expose the verified token payload for logout without trusting client identity fields."""
     return unsign_session(token or "")
+
+
+def get_active_reservation_count(user_id: int) -> int:
+    """Return the current user's non-cancelled reservation count."""
+    with read_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS count
+            FROM time_slots
+            WHERE user_id = ?
+              AND slot_type = 'RESERVATION'
+              AND status = 'ACTIVE'
+            """,
+            (user_id,),
+        ).fetchone()
+    return int(row["count"]) if row is not None else 0
