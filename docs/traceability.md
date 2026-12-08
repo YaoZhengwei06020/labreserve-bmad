@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_DONE_SPRINT_2_IN_PROGRESS`（Sprint 1 的 `US-01`、`US-02`、`US-04`、`US-05`、`US-08`、`US-09` 及 `NFR-01` 全部完成；Sprint 2 的 `US-06` 提前完成，`US-07` 与 `NFR-02`、`US-10` 处于 `review`，其余 Story 推进中）。
+> **当前状态**：`SPRINT_1_DONE_SPRINT_2_IN_PROGRESS`（Sprint 1 六条 Story 全部完成；Epic 1 的 `US-01`/`US-02`/`US-03` 与 Epic 2 的 `US-04`/`US-05`/`US-06` 已完成；`US-07`（含 `NFR-02`）与 `US-10` 处于 `review`，其余 Sprint 2 Story 推进中）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- | --- |
 | FR-01 | 用户登录与退出 | ADR-005 | US-01 | [tests/test_auth.py](../tests/test_auth.py)（12 项通过，[测试报告](evidence/test-reports/zy-us01.xml)） | done |
 | FR-02 | 角色权限控制（MEMBER / ADMIN） | ADR-005 | US-02 | [tests/test_auth.py](../tests/test_auth.py)（17 项通过，[测试报告](evidence/test-reports/zy-us02.xml)） | done |
-| FR-03 | 当前用户个人中心与账户状态 | ADR-005 | US-03 | `tests/test_auth.py`（待实现） | pending |
+| FR-03 | 当前用户个人中心与账户状态 | ADR-005 | US-03 | [tests/test_auth.py](../tests/test_auth.py)（本人隔离、有效预约计数、未登录拦截，[测试报告](evidence/test-reports/zy-us03.xml)） | done |
 | FR-04 | 查看设备列表、筛选与详情 | ADR-001, ADR-002 | US-04 | [tests/test_equipment.py](../tests/test_equipment.py)（列表/筛选/空态/详情/404 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | done |
 | FR-05 | 管理员新增与编辑设备 | ADR-002, ADR-005 | US-05 | [tests/test_equipment.py](../tests/test_equipment.py)（唯一编码/同事务审计/防状态绕过/403 覆盖，[测试报告](evidence/test-reports/yzw-us04-05.xml)） | done |
 | FR-06 | 管理员启用与停用设备 | ADR-002, ADR-003, ADR-006 | US-06 | [tests/test_equipment.py](../tests/test_equipment.py)（启停事务/保留未来占用/停用拒约 409/复启用不复活已取消/幂等与回滚/403 覆盖，[测试报告](evidence/test-reports/yzw-us06.xml)） | done |
@@ -26,4 +26,4 @@
 | --- | --- | --- | --- | --- | --- |
 | NFR-01 | 20 线程并发抢同一时段：仅 1 成功、19 返回 409、0 锁死 500 | ADR-002, ADR-003, ADR-004 | [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py) | [实测报告](evidence/test-reports/lhw-us09-nfr01-report.md) · [JSON 指标](evidence/test-reports/lhw-us09-nfr01.json) · [XML](evidence/test-reports/lhw-us09.xml) | done |
 | NFR-02 | 50 用户 / 30 设备 / 1000 预约下，目录与日程 P95 ≤ 300ms | ADR-001, ADR-002 | [tests/test_nfr_performance.py](../tests/test_nfr_performance.py)（`test_nfr02_real_pages` 已自动解锁通过：目录 P95 `6.70ms`、日程 P95 `7.04ms`） | [实测报告](evidence/test-reports/lhw-us07-nfr02-report.md) · [JSON 指标](evidence/test-reports/lhw-us07-nfr02.json) · [XML](evidence/test-reports/lhw-us07.xml) | review |
-| NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | `tests/test_auth.py` | 认证部分已由 US-01/US-02 覆盖；待 Epic 2/3/4 路由接入后执行全站回归 | review |
+| NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | [tests/test_auth.py](../tests/test_auth.py)（当前已注册页面/API、设备管理、预约与治理取消矩阵） | 22 项认证测试通过；[单 Story 报告](evidence/test-reports/zy-us03.xml) · [全量回归](evidence/test-reports/zy-us03-full.xml)；US-07 日程路由合入后完成最终全站核对 | review |

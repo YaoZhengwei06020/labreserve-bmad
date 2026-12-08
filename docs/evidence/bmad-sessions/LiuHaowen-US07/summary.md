@@ -8,7 +8,7 @@
   - 远端基线提交：`61b8a3f3c6e2c37cdaaca0512c910d13062fb265`（`origin/main`）
   - 功能分支：`feat/us07-equipment-schedule`
   - 状态跃迁提交 1：`69ed9803c294e493e11af4234131b215d9c985e5`（`chore(US-07): mark 3-1-equipment-schedule as in-progress`，严守红线 2 单独提交）
-- **对话轮数**：2 轮（第 1 轮完成 `GET /equipment/{id}/schedule` 实现、77 项单测、`NFR-02` 1000 条预约实测、`blind-hunter` 11 项盲审修补与 PR #17 提交；第 2 轮同步 `origin/main` `9e8ef0e` 顺延 `D-019`，并响应罗永煌 PR #17 交叉评审修补主按钮 `?date=` 衔接、超出窗口空态提示与 `Cache-Control: no-store` 缓存头，全仓 159 项回归全绿）
+- **对话轮数**：2 轮（第 1 轮完成 `GET /equipment/{id}/schedule` 实现、77 项单测、`NFR-02` 1000 条预约实测、`blind-hunter` 11 项盲审修补与 PR #17 提交；第 2 轮同步 `origin/main` `bc95059` 顺延 `D-020`，并响应罗永煌 PR #17 交叉评审修补主按钮 `?date=` 衔接、超出窗口空态提示与 `Cache-Control: no-store` 缓存头，全仓 164 项回归全绿）
 
 ## 1. 交付产物与过程证据
 
@@ -24,9 +24,9 @@
   - `NFR-02` 真实页面响应压测：`tests/test_nfr_performance.py::test_nfr02_real_pages`（自动解锁通过，在 50 用户 / 30 设备 / 1000 预约负载下连续预热 5 次 + 采样 50 次：`/equipment` `P95 = 6.701 ms`、`/equipment/1/schedule?date=2026-12-08` `P95 = 7.041 ms`，均远低于 `300 ms` 上限）
   - 性能实测报告：[lhw-us07-nfr02-report.md](../../test-reports/lhw-us07-nfr02-report.md)
   - 结构化采样数据：[lhw-us07-nfr02.json](../../test-reports/lhw-us07-nfr02.json)
-  - 全仓 JUnit XML（`159 passed, 0 skipped, 0 failed`）：[lhw-us07.xml](../../test-reports/lhw-us07.xml)
+  - 全仓 JUnit XML（`164 passed, 0 skipped, 0 failed`）：[lhw-us07.xml](../../test-reports/lhw-us07.xml)
 - **人机决策与追踪更新**：
-  - `decision-log.md` 新增 `D-019`（合入 PR #16 `D-017` 与 PR #14 `D-018` 后顺延编号；刘昊文个人主决策累计达 **4 条**：`D-010`、`D-011`、`D-016`、`D-019`）
+  - `decision-log.md` 新增 `D-020`（合入 PR #16 `D-017`、PR #14 `D-018` 与 PR #18 `D-019` 后顺延编号；刘昊文个人主决策累计达 **4 条**：`D-010`、`D-011`、`D-016`、`D-020`）
   - 同步更新 `docs/traceability.md`（`FR-07`、`NFR-02` 置为 `review`）与 `_bmad-output/implementation-artifacts/sprint-status.yaml`（`US-07` / `3-1-equipment-schedule` 置为 `review`）
 
 ## 2. US-07 验收标准与跨模块契约自检表
@@ -42,4 +42,4 @@
 ## 3. 人机协作小结（供 `README.docx` 汇总）
 
 - **BMAD 与智能体帮助点**：`bmad-build` 的 `blind-hunter` 独立静态盲审精准捕获了单日晚间至零点时段 `[22:00, 次日 00:00)` 因 `end_time` 日期部分为次日而被误标为 `（跨日）` 的 `BR-03` 左闭右开边界问题，同时识别出普通成员查看日程时本人预约备注被一并屏蔽、未来日期跳预约缺少 `?date=` 上下文传递及单次请求多次调用 `now()` 的边界一致性细节。
-- **人类与工程纠偏点**：① 否决用 `substr(start_time, 1, 10) = ?` 函数前缀按日查表及 `SELECT ts.*, u.*` 全列透出的常规写法，强制改用当日左闭右开窗口套用 `RULE-03` 命中 `idx_time_slots_equip_active_range` 复合索引（兼顾跨零点维护可见性与 `7.04 ms` 极低 P95 延迟）、实施 SQL 白名单最小隐私投影并为日程 HTML/JSON 响应补加 `Cache-Control: no-store`（记录为 `D-019`）；② 严格恪守 `RULE-10` 模块隔离纪律，只读对齐 `detail.html` 与 `tests/test_nfr_performance.py` 契约而不触碰他人业务模块文件，合入 `main`（`9e8ef0e`）后全仓 159 项测试实现 `0 skipped, 0 failed` 全绿闭环。
+- **人类与工程纠偏点**：① 否决用 `substr(start_time, 1, 10) = ?` 函数前缀按日查表及 `SELECT ts.*, u.*` 全列透出的常规写法，强制改用当日左闭右开窗口套用 `RULE-03` 命中 `idx_time_slots_equip_active_range` 复合索引（兼顾跨零点维护可见性与 `7.04 ms` 极低 P95 延迟）、实施 SQL 白名单最小隐私投影并为日程 HTML/JSON 响应补加 `Cache-Control: no-store`（记录为 `D-020`）；② 严格恪守 `RULE-10` 模块隔离纪律，只读对齐 `detail.html` 与 `tests/test_nfr_performance.py` 契约而不触碰他人业务模块文件，合入 `main`（`bc95059`）后全仓 164 项测试实现 `0 skipped, 0 failed` 全绿闭环。

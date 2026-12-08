@@ -34,19 +34,19 @@ platform win32 -- Python 3.11.0, pytest-9.2.0, pluggy-1.7.0
 rootdir: .
 configfile: pytest.ini
 plugins: anyio-4.16.0
-collected 159 items
+collected 164 items
 
-tests\test_auth.py .................                                     [ 10%]
-tests\test_booking.py .................................................. [ 42%]
-............................                                             [ 59%]
-tests\test_db_foundation.py .......                                      [ 64%]
+tests\test_auth.py ......................                                [ 13%]
+tests\test_booking.py .................................................. [ 43%]
+............................                                             [ 60%]
+tests\test_db_foundation.py .......                                      [ 65%]
 tests\test_equipment.py ...................                              [ 76%]
 tests\test_governance.py .............                                   [ 84%]
 tests\test_nfr_concurrency.py ......                                     [ 88%]
-tests\test_nfr_performance.py ...........                                [ 94%]
+tests\test_nfr_performance.py ...........                                [ 95%]
 tests\test_seed_demo.py .....                                            [ 98%]
 tests\test_smoke.py ...                                                  [100%]
 
 - generated xml file: docs/evidence/test-reports/lhw-us07.xml -
-======================= 159 passed, 1 warning in 42.10s =======================
+======================= 164 passed, 1 warning in 43.20s =======================
 ```

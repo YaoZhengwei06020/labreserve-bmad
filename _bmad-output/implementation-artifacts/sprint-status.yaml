@@ -1,7 +1,7 @@
 # LabReserve BMAD-Method v6.12.1 冲刺状态文件
 # 随真实开发、PR 与独立复核持续提交更新；严禁一次性从 backlog/ready-for-dev 跳至 done。
 generated: "12-04-2026 02:15"
-last_updated: "12-08-2026 13:20"
+last_updated: "12-08-2026 22:32"
 project: LabReserve
 project_key: LabReserve
 tracking_system: file-system
@@ -31,10 +31,10 @@ sprints:
 
 # BMAD 原生 development_status（与下方 stories 元数据保持严格同步）
 development_status:
-  epic-1: in-progress
+  epic-1: done
   1-1-login-and-logout: done
   1-2-role-access: done
-  1-3-current-user: backlog
+  1-3-current-user: done
   epic-1-retrospective: optional
   epic-2: done
   2-1-equipment-list-detail: done
@@ -92,10 +92,14 @@ stories:
     points: 2
     owner: 郑焰
     reviewer: 姚政伟
-    status: backlog
+    status: done
     requirements: [FR-03, NFR-03]
     card: _bmad-output/implementation-artifacts/stories/1-3-current-user.md
-    acceptance_evidence: []
+    acceptance_evidence:
+      - tests/test_auth.py
+      - docs/evidence/test-reports/zy-us03.xml
+      - docs/evidence/test-reports/zy-us03-full.xml
+      - docs/evidence/bmad-sessions/ZhengYan-US03/summary.md
   US-04:
     bmad_key: 2-1-equipment-list-detail
     title: 查看共享设备列表、筛选与设备详情
@@ -249,4 +253,4 @@ experiment_a:
 action_items:
   - "提醒 3 位队友将本地 git config user.name / user.email 配置为本人 GitHub 身份后再提交 Sprint 1 PR"
   - "罗永煌在公共数据库基座合入后接入 scripts/seed_demo.py 并联调 NFR-02 真实数据集"
-  - "后续 Sprint 2 真实开发与实验 A 中按 PROJECT_PLAN 补齐各成员个人决策记录（每人 ≥4 条，严禁为凑数编造；当前主决策分布：姚政伟 10、郑焰 4、刘昊文 4、罗永煌 1）"
+  - "后续 Sprint 2 真实开发与实验 A 中按 PROJECT_PLAN 补齐各成员个人决策记录（每人 ≥4 条，严禁为凑数编造；当前主决策分布：姚政伟 10、郑焰 5、刘昊文 4、罗永煌 1）"

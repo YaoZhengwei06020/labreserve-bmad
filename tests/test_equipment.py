@@ -425,7 +425,8 @@ def test_equipment_catalog_compatible_with_seed_demo_dataset(client: TestClient,
     from datetime import date
     from scripts.seed_demo import seed_demo
 
-    with frozen_clock(datetime(2026, 12, 7, 9, 0, 0, tzinfo=SHANGHAI_TZ)):
+    fixed_now = datetime(2026, 12, 8, 8, 0, 0, tzinfo=SHANGHAI_TZ)
+    with frozen_clock(fixed_now):
         seed_demo(db_path, start_date=date(2026, 12, 8), password="demo-catalog-password")
     with read_connection(db_path) as conn:
         user_id = int(conn.execute("SELECT id FROM users WHERE username = 'user'").fetchone()["id"])

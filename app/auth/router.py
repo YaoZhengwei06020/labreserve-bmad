@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, Response
 
+from app.auth.deps import require_user
 from app.auth.service import (
     authenticate_user,
+    get_active_reservation_count,
     invalidate_session,
     issue_session_token,
     resolve_session_payload,
@@ -107,3 +111,35 @@ async def logout(request: Request) -> Response:
         secure=False,
     )
     return response
+
+
+@router.get("/profile")
+def profile_page(
+    request: Request,
+    current_user: Annotated[dict[str, Any], Depends(require_user)],
+) -> Response:
+    """Render the current user's read-only profile and reservation summary."""
+    return templates.TemplateResponse(
+        request=request,
+        name="auth/profile.html",
+        context={
+            "current_user": current_user,
+            "active_reservation_count": get_active_reservation_count(current_user["id"]),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/api/me")
+def current_user_api(
+    response: Response,
+    current_user: Annotated[dict[str, Any], Depends(require_user)],
+) -> dict[str, Any]:
+    """Return only the current session user's non-sensitive identity and booking count."""
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "username": current_user["username"],
+        "display_name": current_user["display_name"],
+        "role": current_user["role"],
+        "active_reservation_count": get_active_reservation_count(current_user["id"]),
+    }
