@@ -216,9 +216,11 @@
 
 ## D-021  2026-12-08  修改实验 A 开工门槛，先留存同基线实现与独立复核记录
 
-- **参与者** 罗永煌（复核：刘昊文，待确认）
+- **参与者** 罗永煌（复核：刘昊文，已确认 2026-12-08）
 - **触发** 实验 A 开工时，操作者已核定基线、顺序和输入隔离，独立复核人尚未回复 [Issue #21](https://github.com/YaoZhengwei06020/labreserve-bmad/issues/21)。
 - **智能体的建议** 等复核人在 Issue 确认协议和共用评审清单，再冻结协议并启动两组开发。
 - **判断与依据** **修改**。罗永煌决定先开始开发，保留复核人的确认状态与评审职责。两组继续使用同一基线、宿主、模型和共用评审清单。对照组仅接收口述需求和源代码，先留存首次实现，再启动实验组。
 - **结果** 开工条件见 [实验协议](docs/evidence/experiment-a/protocol-start-record.md)。Y 的首轮实现为 [891faf6](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/891faf697d6596bf3f1d504765d0c3e45e8e673f)，后续通过实际 PR 评审确认差异和补齐项。
-- **事后验证** 已核对 Y 的基线文件一致性、规划文件隔离和首次实现结束时间。Y 专项测试 19 项通过，全量 144 项通过、1 项已知性能测试跳过。独立评审和最终指标待记录。 [对照组原始记录](docs/evidence/experiment-a/control-Y-US12-log.md)
+- **事后验证** 已核对 Y 的基线文件一致性、规划文件隔离和首次实现结束时间。Y 专项测试 19 项通过，全量 144 项通过、1 项已知性能测试跳过。刘昊文已确认开工协议与时间线，Y 首轮评审已归档，最终指标待两组完成。 [对照组原始记录](docs/evidence/experiment-a/control-Y-US12-log.md)
+
+- **复核确认（2026-12-08 22:29:54）** 刘昊文确认共同基线、模型、执行顺序、输入隔离、两组共用评审及评分口径。该回复发生在两组实施后、独立首轮评审前。 [确认回复](https://github.com/YaoZhengwei06020/labreserve-bmad/issues/21#issuecomment-7520136268) · [协议归档](docs/evidence/experiment-a/protocol-frozen.md)

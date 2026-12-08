@@ -1,6 +1,6 @@
 # 实验 A 开工协议记录
 
-罗永煌于 2026-12-08 授权先启动开发。刘昊文的协议确认与独立评审结论待补。时间均为北京时间（UTC+08:00）。 [确认请求](https://github.com/YaoZhengwei06020/labreserve-bmad/issues/21)
+罗永煌于 2026-12-08 授权先启动开发。开工时刘昊文的协议确认尚待回复，后续确认见 [协议归档](protocol-frozen.md)。时间均为北京时间（UTC+08:00）。 [确认请求](https://github.com/YaoZhengwei06020/labreserve-bmad/issues/21)
 
 | 事项 | 开工时记录 |
 | --- | --- |
@@ -19,4 +19,4 @@
 - 使用同一基线版本的 PRD、架构和项目规约，记录命中条目编号和位置。
 - 以同一标准记录首次评审、变更请求和最终结论，关联具体测试或 PR 证据。
 
-刘昊文完成两组独立评审后补齐实际确认、结果及五项指标。 [记录模板](preparation-templates.md)
+两组独立评审与五项指标随实际结果归档。 [记录模板](preparation-templates.md)
