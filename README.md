@@ -57,8 +57,8 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | Phase 1–3 规划产物（Brief / PRD / Architecture / Epics / Project Context） | `_bmad-output/planning-artifacts/` | 5 份规划产物全部定稿 |
 | 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | 12 / 12 项 `done`；两个 Sprint 均已完成 |
 | 人机决策日志（总计 ≥15 条、每人 ≥4 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 总计 23 / 15（否决/修改 23 / 5；个人分布：姚政伟 10、郑焰 5、刘昊文 4、罗永煌 4，均已达标） |
-| 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 待实验 A 与 Sprint 2 完成后填写 |
-| BMAD 交互留痕与实验证据 | `docs/evidence/` | 随各阶段持续归档 |
+| 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 已定稿（含实验 A 实测对照、三大核心复盘问题、规则拦截清单与全项目度量） |
+| BMAD 交互留痕与实验证据 | `docs/evidence/` | 已归档 21 个会话留痕目录、实验 A 完整记录与全部脱敏测试报告 |
 | Word 版作业说明（BMAD 交互过程 + 最终文件结构） | `README.docx` | 待 12/11 终稿汇总 |
 
 ---
@@ -80,9 +80,9 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 
 | 成员 | 负责阶段 | AI 宿主工具 | 模型版本 | BMAD 版本 | 过程证据目录 |
 | --- | --- | --- | --- | --- | --- |
-| 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2 | Antigravity | Gemini 4 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/YaoZhengwei-Phase1-2/`、`YaoZhengwei-Phase3/`、`YaoZhengwei-US04-05/`、`YaoZhengwei-US06/` |
-| 郑焰 | Epic 1（US-01~03） | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/`、`ZhengYan-US01/`、`ZhengYan-US02/`、`ZhengYan-Sprint1-closeout/`、`ZhengYan-US03/` |
-| 刘昊文 | Epic 3（US-07~09） | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/`、`LiuHaowen-US08/`、`LiuHaowen-US09/`、`LiuHaowen-US07/` |
-| 罗永煌 | Epic 4（US-10~12）与实验 A | Codex | GPT-6.2 Sol | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LuoYonghuang-Sprint1-preparation/`、`LuoYonghuang-Sprint1-seed-demo/`、`LuoYonghuang-US10/` |
+| 姚政伟 | 仓库初始化、协作计划、Phase 1–3、Epic 2、集成与复盘 | Antigravity | Gemini 4 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/YaoZhengwei-Phase1-2/`、`YaoZhengwei-Phase3/`、`YaoZhengwei-US04-05/`、`YaoZhengwei-US06/`、`YaoZhengwei-Retrospective/` |
+| 郑焰 | Epic 1（US-01~03）与 `NFR-03` | Codex | GPT-5 | BMAD 6.12.1 | `docs/evidence/bmad-sessions/ZhengYan-Phase1-3-review/`、`ZhengYan-US01/`、`ZhengYan-US02/`、`ZhengYan-Sprint1-closeout/`、`ZhengYan-US03/`、`ZhengYan-NFR03-final/` |
+| 刘昊文 | Epic 3（US-07~09）与 `NFR-01` | Antigravity | Gemini 4 Carbon | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LiuHaowen-Phase1-3-review/`、`LiuHaowen-US08/`、`LiuHaowen-US09/`、`LiuHaowen-US07/` |
+| 罗永煌 | Epic 4（US-10~12）、`NFR-02` 与实验 A | Codex | GPT-6.2 Sol | BMAD 6.12.1 | `docs/evidence/bmad-sessions/LuoYonghuang-Sprint1-preparation/`、`LuoYonghuang-Sprint1-seed-demo/`、`LuoYonghuang-US08-review/`、`LuoYonghuang-US10/`、`LuoYonghuang-US11/`、`LuoYonghuang-US12/` |
 
 > 说明：所有 AI 生成内容均须经人类成员评审、测试与验证后方可合入 `main`；未发生的评审、测试或实验结果一律不提前预填。
