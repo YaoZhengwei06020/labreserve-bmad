@@ -146,6 +146,14 @@ def test_valid_login_sets_secure_session_cookie_and_redirects(
     assert payload.session_version == 0
     assert resolve_session_user(token) is not None
 
+    with read_connection() as conn:
+        stored = conn.execute(
+            "SELECT password_hash FROM users WHERE id = ?", (member["id"],)
+        ).fetchone()
+    assert stored is not None
+    assert stored["password_hash"].startswith("scrypt$")
+    assert PASSWORD not in stored["password_hash"]
+
 
 @pytest.mark.parametrize(
     ("username", "password", "next_url"),
@@ -482,15 +490,41 @@ def test_nfr03_all_protected_pages_and_apis_require_login(client: TestClient) ->
         "/equipment/new",
         "/equipment/1/edit",
         "/equipment/1/book",
+        "/equipment/1/schedule",
         "/my-bookings",
+        "/admin/bookings",
+        "/equipment/1/maintenance",
     )
     for path in protected_pages:
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 302, path
         assert response.headers["location"].startswith("/login?next="), path
 
-    api_response = client.get("/api/me", follow_redirects=False)
-    assert api_response.status_code == 401
+    protected_writes = (
+        ("/equipment/new", {"code": "ANON", "name": "匿名新增"}),
+        ("/equipment/1/edit", {"code": "ANON", "name": "匿名修改"}),
+        ("/equipment/1/status", {"status": "DISABLED"}),
+        ("/bookings/1/cancel", {}),
+        ("/admin/bookings/1/cancel", {"reason": "匿名取消"}),
+        ("/equipment/1/maintenance", {"start_time": "", "end_time": "", "purpose": "匿名维护"}),
+        ("/maintenance/1/cancel", {"reason": "匿名取消"}),
+    )
+    for path, data in protected_writes:
+        response = client.post(path, data=data, follow_redirects=False)
+        assert response.status_code == 302, path
+
+    for path in (
+        "/api/me",
+        "/equipment/1/schedule",
+        "/admin/bookings",
+        "/equipment/1/maintenance",
+    ):
+        response = client.get(
+            path,
+            headers={"Accept": "application/json"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 401, path
 
 
 def test_nfr03_member_cannot_access_admin_equipment_endpoints(
@@ -527,6 +561,31 @@ def test_nfr03_member_cannot_access_admin_equipment_endpoints(
         client.post(
             f"/equipment/{equipment_id}/status",
             data={"status": "DISABLED", "role": "ADMIN"},
+            follow_redirects=False,
+        ),
+        client.get("/admin/bookings", follow_redirects=False),
+        client.post(
+            "/admin/bookings/1/cancel",
+            json={"reason": "越权取消", "role": "ADMIN"},
+            follow_redirects=False,
+        ),
+        client.get(
+            f"/equipment/{equipment_id}/maintenance",
+            follow_redirects=False,
+        ),
+        client.post(
+            f"/equipment/{equipment_id}/maintenance",
+            data={
+                "start_time": "2099-01-03T10:00:00+08:00",
+                "end_time": "2099-01-03T11:00:00+08:00",
+                "purpose": "越权维护",
+                "role": "ADMIN",
+            },
+            follow_redirects=False,
+        ),
+        client.post(
+            "/maintenance/1/cancel",
+            data={"reason": "越权取消维护", "role": "ADMIN"},
             follow_redirects=False,
         ),
     ]

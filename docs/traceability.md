@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_DONE_SPRINT_2_IN_PROGRESS`（Sprint 1 六条 Story 全部完成；Epic 1 的 `US-01`/`US-02`/`US-03` 与 Epic 2 的 `US-04`/`US-05`/`US-06` 已完成；Epic 3 与 Epic 4 的六条 Story 已完成；`NFR-02` 已验收，实验 A 已归档，`NFR-03` 待完成全站核对）。
+> **当前状态**：`COMPLETE`（4 个 Epic、12 条 Story、NFR-01/02/03 全部完成；实验 A 已归档，所有已注册业务路由已纳入认证与权限回归）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
@@ -26,4 +26,4 @@
 | --- | --- | --- | --- | --- | --- |
 | NFR-01 | 20 线程并发抢同一时段：仅 1 成功、19 返回 409、0 锁死 500 | ADR-002, ADR-003, ADR-004 | [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py) | [实测报告](evidence/test-reports/lhw-us09-nfr01-report.md) · [JSON 指标](evidence/test-reports/lhw-us09-nfr01.json) · [XML](evidence/test-reports/lhw-us09.xml) | done |
 | NFR-02 | 50 用户 / 30 设备 / 1000 预约下，目录与日程 P95 ≤ 300ms | ADR-001, ADR-002 | [tests/test_nfr_performance.py](../tests/test_nfr_performance.py)（主分支 `ca543ba` 实测，目录 P95 25.8161 ms、日程 P95 26.0272 ms） | [主分支验收报告](evidence/test-reports/ly-nfr02-main-report.md) · [原始采样](evidence/test-reports/ly-nfr02-main.json) | done |
-| NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | [tests/test_auth.py](../tests/test_auth.py)（当前已注册页面/API、设备管理、预约与治理取消矩阵） | 22 项认证测试通过；[单 Story 报告](evidence/test-reports/zy-us03.xml) · [全量回归](evidence/test-reports/zy-us03-full.xml)；US-07 日程路由合入后完成最终全站核对 | review |
+| NFR-03 | 未登录拦截 401/跳转、越权 403、密码加盐哈希、HttpOnly Cookie | ADR-005 | [tests/test_auth.py](../tests/test_auth.py)（全部 HTML 页面、API、设备管理、预约、取消、维护及管理员治理路由） | 最终全量 203 / 203 通过；[最终安全与全量报告](evidence/test-reports/zy-nfr03-final.xml) | done |
