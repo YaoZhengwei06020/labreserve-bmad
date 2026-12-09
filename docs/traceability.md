@@ -1,6 +1,6 @@
 # 需求双向可追溯矩阵（FR / NFR → ADR → Story → Test）
 
-> **当前状态**：`SPRINT_1_DONE_SPRINT_2_IN_PROGRESS`（Sprint 1 六条 Story 全部完成；Epic 1 的 `US-01`/`US-02`/`US-03` 与 Epic 2 的 `US-04`/`US-05`/`US-06` 已完成；Epic 3 的 `US-07`、`US-08`、`US-09` 已完成，`NFR-02` 已在主分支验收，`US-10` 处于 `review`，其余 Sprint 2 Story 推进中）。
+> **当前状态**：`SPRINT_1_DONE_SPRINT_2_IN_PROGRESS`（Sprint 1 六条 Story 全部完成；Epic 1 的 `US-01`/`US-02`/`US-03` 与 Epic 2 的 `US-04`/`US-05`/`US-06` 已完成；Epic 3 与 Epic 4 的六条 Story 已完成；`NFR-02` 已验收，实验 A 已归档，`NFR-03` 待完成全站核对）。
 
 ## 功能需求追踪（FR-01 ~ FR-13）
 
@@ -17,8 +17,8 @@
 | FR-09 | 预约时长与提前量规则校验 | ADR-003 | US-08 | [tests/test_booking.py](../tests/test_booking.py)（参数化边界全覆盖，[Sprint 1 回归](evidence/test-reports/sprint1-closeout.xml)） | done |
 | FR-10 | 并发冲突检测与原子锁定保护 | ADR-002, ADR-003, ADR-004 | US-09 | [tests/test_booking.py](../tests/test_booking.py)（预约/维护 2×5 重叠与取消重约）· [tests/test_nfr_concurrency.py](../tests/test_nfr_concurrency.py)（[实测报告](evidence/test-reports/lhw-us09-nfr01-report.md)，[Sprint 1 回归](evidence/test-reports/sprint1-closeout.xml)） | done |
 | FR-11 | 查看个人预约与开始前自主取消 | ADR-003, ADR-004, ADR-006 | US-10 | [tests/test_governance.py](../tests/test_governance.py)（[PR #14](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/14)，列表隔离、归属与时间边界、幂等审计/回滚、取消后重约，[测试报告](evidence/test-reports/ly-us10.xml)） | done |
-| FR-12 | 管理员设置/取消设备维护时段（实验 A：X） | ADR-003, ADR-004, ADR-006 | US-11 | [tests/test_governance.py](../tests/test_governance.py)（权限、跨类型互斥、取消幂等、事务回滚与数据库覆盖，[实验组记录](evidence/experiment-a/treatment-X-US11-log.md)） | review |
-| FR-13 | 管理员全量筛选、异常取消与审计（实验 A：Y） | ADR-005, ADR-006 | US-12 | [tests/test_governance.py](../tests/test_governance.py)（预约与维护组合筛选、最近审计、管理取消、角色与会话复核、幂等与回滚，[对照组记录](evidence/experiment-a/control-Y-US12-log.md)） | review |
+| FR-12 | 管理员设置/取消设备维护时段（实验 A：X） | ADR-003, ADR-004, ADR-006 | US-11 | [tests/test_governance.py](../tests/test_governance.py)（权限、跨类型互斥、取消幂等、事务回滚与数据库覆盖，[实验组记录](evidence/experiment-a/treatment-X-US11-log.md)） | done |
+| FR-13 | 管理员全量筛选、异常取消与审计（实验 A：Y） | ADR-005, ADR-006 | US-12 | [tests/test_governance.py](../tests/test_governance.py)（预约与维护组合筛选、最近审计、管理取消、角色与会话复核、幂等与回滚，[对照组记录](evidence/experiment-a/control-Y-US12-log.md)） | done |
 
 ## 非功能需求追踪（NFR-01 ~ NFR-03）
 

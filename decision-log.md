@@ -1,6 +1,6 @@
 # 人机决策日志（Decision Log）
 
-> **当前进度**：正式记录总计 **20 / 15** 条（其中**否决或实质修改 AI 建议** **20 / 5** 条）；个人分摊仍需补齐（当前主决策分布：姚政伟 10、郑焰 5、刘昊文 4、罗永煌 1，严禁为凑数编造记录）。
+> **当前进度**：正式记录总计 **23 / 15** 条（其中**否决或实质修改 AI 建议** **23 / 5** 条）。主决策分布为姚政伟 10、郑焰 5、刘昊文 4、罗永煌 4。
 > **分摊目标**：4 位组员每人至少贡献 4 条真实决策（其中至少 1–2 条为真实的否决或实质修改）。  
 > **纪律**：严禁空泛填写“AI 建议 XX，我们同意了”；严禁事后编造未发生的评审。每条记录必须按真实发生日期追加，并包含讲义第 36 页要求的全部五要素。
 
@@ -248,3 +248,4 @@
 - **事后验证** Windows 治理与认证专项 44 项通过，WSL 全量 173 项通过、零跳过。覆盖审计顺序、说明转义、本人取消、空原因重试幂等、锁前会话失效、混合 Accept 登录跳转、隔离库与原子回滚。 [实验过程](docs/evidence/experiment-a/control-Y-US12-log.md)
 
 - **复验确认（2026-12-09 00:16:45，北京时间）** 刘昊文对修订后的四项验收均给出通过，复跑全量 173 项通过、零跳过，并确认 D-021 与 D-023。 [正式复验](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22#pullrequestreview-6244589497)
+- **主分支集成（2026-12-09）** [PR #23](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/23) 后以 Merge Commit 合入 [PR #22](https://github.com/YaoZhengwei06020/labreserve-bmad/pull/22)，保留两组路由、事务和测试。主分支 [49fd078](https://github.com/YaoZhengwei06020/labreserve-bmad/commit/49fd078fbc57bdd6e6a32b4cff39751139cdc8fd) 全量 203 项通过、零跳过；维护占用、预约互斥、取消释放与两类审计联调通过。 [实验度量](docs/evidence/experiment-a/metrics-summary.md) · [主分支 CI](https://github.com/YaoZhengwei06020/labreserve-bmad/actions/runs/48106214492)
