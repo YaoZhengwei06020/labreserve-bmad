@@ -58,8 +58,8 @@ Remove-Item Env:\LABRESERVE_DEMO_PASSWORD
 | 冲刺跟踪与 12 张 Story 卡 | `_bmad-output/implementation-artifacts/` | 12 / 12 项 `done`；两个 Sprint 均已完成 |
 | 人机决策日志（总计 ≥15 条、每人 ≥4 条，含 ≥5 条否决/修改） | [decision-log.md](decision-log.md) | 总计 23 / 15（否决/修改 23 / 5；个人分布：姚政伟 10、郑焰 5、刘昊文 4、罗永煌 4，均已达标） |
 | 复盘与实验 A 度量报告 | [retrospective.md](retrospective.md) | 已定稿（含实验 A 实测对照、三大核心复盘问题、规则拦截清单与全项目度量） |
-| BMAD 交互留痕与实验证据 | `docs/evidence/` | 已归档 21 个会话留痕目录、实验 A 完整记录与全部脱敏测试报告 |
-| Word 版作业说明（BMAD 交互过程 + 最终文件结构） | [README.docx](README.docx) | 已定稿（完整记录 BMAD 交互全过程、23 条决策精要、实验 A 对照与全部 143 个受控文件结构树） |
+| BMAD 交互留痕与实验证据 | `docs/evidence/` | 已归档 21 个会话留痕目录（含 5 份核心阶段脱敏原始会话导出 `session-export.md`）、实验 A 完整记录与全部脱敏测试报告 |
+| Word 版作业说明（BMAD 交互过程 + 最终文件结构） | [README.docx](README.docx) | 已定稿（完整记录 BMAD 交互全过程、23 条决策精要、实验 A 对照与全部 148 个受控文件结构树） |
 
 ---
 
