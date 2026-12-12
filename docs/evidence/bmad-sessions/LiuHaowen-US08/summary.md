@@ -38,3 +38,9 @@
 
 - **BMAD 与智能体帮助点**：`compile-epic-context` 将 PRD、6 条 ADR 与 10 条 `project-context` 硬规则高度浓缩为统一实现契约；`step-oneshot` 内置的独立 `blind-hunter` 盲审子代理抓出了非整数路径参数在鉴权前触发 FastAPI `422`、`<input type="datetime-local">` 无法识别 `+08:00` 偏移导致表单清空、以及锁前静态预检未覆盖时长/粒度等深层边界细节。
 - **人类与规约纠偏点**：① 否决了框架默认的 `Form(...)` `422` 校验与未挂载跨模块路由时的盲目 `302` 跳转（记录为 `D-011`）；② 针对 `fix/epic3-iso-slot-guard` 与 `origin/main` 并行在途状态，显式实现 `int` / `SessionPayload`（含 `session_version` 代次失效）双兼容鉴权与纯日期串拦截；③ 识别出本机 Windows 沙盒下 `TestClient` 回环 `socketpair` 阻塞问题并切换至宿主环境完成全量验证。
+
+## 关键交互截图
+
+- `01-us08-bmad-build-files.png`：`bmad-build` 产出规格、`app/booking/` 服务路由、模板与测试并运行
+- `02-us08-blind-hunter-review.png`：独立 `blind-hunter` 子代理对变更文件执行静态盲审
+- `03-us08-d011-conflict-and-pytest.png`：同步主干、顺延 `D-011`，全量 63 项回归通过
