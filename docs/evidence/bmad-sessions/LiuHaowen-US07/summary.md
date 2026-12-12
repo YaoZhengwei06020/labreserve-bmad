@@ -43,10 +43,3 @@
 
 - **BMAD 与智能体帮助点**：`bmad-build` 的 `blind-hunter` 独立静态盲审精准捕获了单日晚间至零点时段 `[22:00, 次日 00:00)` 因 `end_time` 日期部分为次日而被误标为 `（跨日）` 的 `BR-03` 左闭右开边界问题，同时识别出普通成员查看日程时本人预约备注被一并屏蔽、未来日期跳预约缺少 `?date=` 上下文传递及单次请求多次调用 `now()` 的边界一致性细节。
 - **人类与工程纠偏点**：① 否决用 `substr(start_time, 1, 10) = ?` 函数前缀按日查表及 `SELECT ts.*, u.*` 全列透出的常规写法，强制改用当日左闭右开窗口套用 `RULE-03` 命中 `idx_time_slots_equip_active_range` 复合索引（兼顾跨零点维护可见性与 `7.04 ms` 极低 P95 延迟）、实施 SQL 白名单最小隐私投影并为日程 HTML/JSON 响应补加 `Cache-Control: no-store`（记录为 `D-020`）；② 严格恪守 `RULE-10` 模块隔离纪律，只读对齐 `detail.html` 与 `tests/test_nfr_performance.py` 契约而不触碰他人业务模块文件，合入 `main`（`bc95059`）后全仓 164 项测试实现 `0 skipped, 0 failed` 全绿闭环。
-
-## 关键交互截图
-
-- `01-us07-bmad-build-and-nfr02.png`：独立会话按 `bmad-build` 交付日程页，自动解锁 `NFR-02`（日程页 P95 = 7.04 ms）
-- `02-us07-pr17-ci-passed.png`：PR #17 通过双版本全量 `pytest` CI
-- `03-us07-pr17-review-response.png`：响应 `CHANGES_REQUESTED`：补 `?date=` 预填、空态文案与 `Cache-Control: no-store`
-- `04-us07-pr17-sync-d020-ci-green.png`：同步主干并顺延为 `D-020`，164 项测试与双版本 CI 全绿

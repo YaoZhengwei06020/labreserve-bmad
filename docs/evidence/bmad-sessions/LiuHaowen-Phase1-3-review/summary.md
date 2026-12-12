@@ -27,8 +27,3 @@
 
 - **BMAD 与智能体帮助点**：快速梳理 Phase 1–3 跨文档追踪链（`FR-07~10` → `ADR-002~004/006` → `US-07~09` → `NFR-01/02`），并自动构造 10 轮 × 20 线程并发脚本验证了 `BEGIN IMMEDIATE` 在 Windows SQLite WAL 下的稳定性。
 - **人类关键判断与纠偏**：没有停留在“基座单测已绿即直接签字”，而是针对 SQLite `TEXT` 字段字典序区间比较的隐式前提做对抗性检查，识别出非标 ISO 字符串与纯日期解析漏洞，补上数据库层 `GLOB` 硬约束与 `normalize_iso()`，从根源防止后续并行开发及实验 A 对照组产生静默双订脏数据。
-
-## 关键交互截图
-
-- `01-pr3-phase1-3-review.jpg`：提交 PR #3，补充 `time_slots` 25 位 `+08:00` ISO-8601 `GLOB` 表级约束并记录 `D-010`
-- `02-pr3-ci-passed.jpg`：PR #3 通过 GitHub Actions Python 3.12 / 3.13 双版本 `pytest` 门禁
