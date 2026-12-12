@@ -41,6 +41,6 @@
 
 ## 关键交互截图
 
-- `01-us08-bmad-build-files.png`：`bmad-build` 产出规格、`app/booking/` 服务路由、模板与测试并运行
-- `02-us08-blind-hunter-review.png`：独立 `blind-hunter` 子代理对变更文件执行静态盲审
+- `01-us08-bmad-build-files.png`：`bmad-build` 产出规格、`app/booking/` 服务路由、模板与测试并运行（路径列已脱敏）
+- `02-us08-blind-hunter-review.png`：独立 `blind-hunter` 子代理对变更文件执行静态盲审（路径列已脱敏）
 - `03-us08-d011-conflict-and-pytest.png`：同步主干、顺延 `D-011`，全量 63 项回归通过

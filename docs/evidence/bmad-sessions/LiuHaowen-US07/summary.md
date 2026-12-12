@@ -47,6 +47,6 @@
 ## 关键交互截图
 
 - `01-us07-bmad-build-and-nfr02.png`：独立会话按 `bmad-build` 交付日程页，自动解锁 `NFR-02`（日程页 P95 = 7.04 ms）
-- `02-us07-pr17-ci-passed.png`：PR #17 通过双版本全量 `pytest` CI
+- `02-us07-pr17-ci-passed.png`：PR #17 提交画面（该时点 CI 尚为 0；双版本全量 CI 通过证据见 `04`）
 - `03-us07-pr17-review-response.png`：响应 `CHANGES_REQUESTED`：补 `?date=` 预填、空态文案与 `Cache-Control: no-store`
 - `04-us07-pr17-sync-d020-ci-green.png`：同步主干并顺延为 `D-020`，164 项测试与双版本 CI 全绿
